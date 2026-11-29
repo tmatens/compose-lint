@@ -60,9 +60,13 @@ Every pip path needs Python 3.11+; the Docker image is self-contained.
 
 **Docker** — [composelint/compose-lint](https://hub.docker.com/r/composelint/compose-lint)
 
-```bash
-docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.9.0
+```sh
+docker run --rm -v "$PWD:/src:ro" composelint/compose-lint:1.9.0
 ```
+
+To make it more accessible you can define an alias:
+
+    alias compose-lint="docker run --rm -v '$PWD:/src:ro' -e FORCE_COLOR=1 composelint/compose-lint:1.9.0"
 
 The Docker image is distroless, multi-arch, and runs nonroot; see
 [Security posture](#security-posture). To run it with every hardening flag
