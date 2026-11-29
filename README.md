@@ -66,7 +66,7 @@ docker run --rm -v "$PWD:/src:ro" composelint/compose-lint:1.9.0
 
 To make it more accessible you can define an alias:
 
-    alias compose-lint="docker run --rm -v '$PWD:/src:ro' -e FORCE_COLOR=1 composelint/compose-lint:1.9.0"
+    alias compose-lint='docker run --rm -v "$PWD:/src:ro" -e FORCE_COLOR=1 composelint/compose-lint:1.9.0'
 
 The Docker image is distroless, multi-arch, and runs nonroot; see
 [Security posture](#security-posture). To run it with every hardening flag
