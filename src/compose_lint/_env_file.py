@@ -92,6 +92,7 @@ for three reasons, each derived from the binary the same way:
 from __future__ import annotations
 
 import re
+import stat
 from collections import ChainMap
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -102,9 +103,10 @@ from compose_lint._safe_read import (
     OutsideProjectError,
     UnsafeFileError,
     UnusablePathError,
-    is_file,
     read_text_bounded,
+    status,
 )
+from compose_lint.models import AnnouncedGap
 from compose_lint.rules._interpolation import _default_of, _matching_brace
 
 if TYPE_CHECKING:
@@ -259,6 +261,10 @@ def read_env_text(directory: Path, *, within: Path | None = None) -> str | None:
         return None
 
 
+# Why a named pipe is not read, for the three files Compose finds on its own.
+PIPE_REASON = "it is a named pipe, which compose-lint does not read"
+
+
 def env_read_failure(directory: Path, *, within: Path | None = None) -> str | None:
     """Why ``directory/.env`` exists but cannot be read, or ``None``.
 
@@ -270,12 +276,23 @@ def env_read_failure(directory: Path, *, within: Path | None = None) -> str | No
     """
     path = directory / ENV_FILENAME
     try:
-        if not is_file(path):
-            return None
+        info = status(path)
     except UnusablePathError as exc:
         # Whether there is a `.env` could not be told, which is the same gap:
         # Compose may read values this run never saw.
         return f"it could not be examined ({exc.reason})"
+    if info is None:
+        return None
+    if stat.S_ISFIFO(info.st_mode):
+        # Compose opens a named pipe and deploys what it reads from it
+        # (measured on 5.5.0 and 5.8.1). Reading one here would consume it
+        # and can block forever, so it is not read, and until now that was
+        # silent: the run passed as if there were no `.env`. Announced for a
+        # release before it is a gap; see `AnnouncedGap`.
+        return AnnouncedGap(PIPE_REASON)
+    if not stat.S_ISREG(info.st_mode):
+        # A directory, or a link to one. Compose ignores it too.
+        return None
     try:
         read_text_bounded(path, max_bytes=MAX_ENV_BYTES, within=within or directory)
     except OutsideProjectError:

@@ -91,7 +91,13 @@ from compose_lint.formatters.text import (
     format_verdict,
 )
 from compose_lint.formatters.text import format_findings as format_text
-from compose_lint.models import Diagnostic, DiagnosticKind, Finding, Severity
+from compose_lint.models import (
+    AnnouncedGap,
+    Diagnostic,
+    DiagnosticKind,
+    Finding,
+    Severity,
+)
 from compose_lint.parser import (
     ComposeError,
     ComposeFileError,
@@ -1143,16 +1149,20 @@ def _report_coverage_gaps(
     resolved and whether the target was readable, and only the pass that tried
     to follow it knows.
     """
-    messages = [f"{gap} {remedy.for_gap(gap)}" for gap in gaps]
-    if not messages:
-        return []
     label = "Error" if fatal else "Warning"
-    for message in messages:
+    reported = []
+    for gap in gaps:
+        if isinstance(gap, AnnouncedGap):
+            # In its runway release (ADR-036): a warning whatever the caller
+            # asked for, tagged `unread_input` so `_file_gaps` keeps it off
+            # the error channel, and with no remedy, since nothing fails.
+            emit(f"Warning: {filepath}: {gap}")
+            reported.append(Diagnostic(filepath, gap, DiagnosticKind.UNREAD_INPUT))
+            continue
+        message = f"{gap} {remedy.for_gap(gap)}"
         emit(f"{label}: {filepath}: {message}")
-    return [
-        Diagnostic(filepath, message, DiagnosticKind.COVERAGE_GAP)
-        for message in messages
-    ]
+        reported.append(Diagnostic(filepath, message, DiagnosticKind.COVERAGE_GAP))
+    return reported
 
 
 def _nothing_to_lint(selection: Selection) -> str:
@@ -1462,12 +1472,21 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
     gap_is_fatal = not args.allow_partial_coverage
     # A waived gap is still reported, on the non-fatal channel.
     gap_channel = coverage_errors if gap_is_fatal else coverage_warnings
+
+    def _file_gaps(reported: list[Diagnostic]) -> None:
+        """Put each reported gap on its channel; an announced one only warns."""
+        for diagnostic in reported:
+            if diagnostic.kind is DiagnosticKind.UNREAD_INPUT:
+                coverage_warnings.append(diagnostic)
+            else:
+                gap_channel.append(diagnostic)
+
     gap_remedy = _CHECK_GAP_REMEDY if gap_is_fatal else _CHECK_GAP_ACCEPTED_REMEDY
     # A `.env` that exists but was not read, or a `COMPOSE_FILE` list that was
     # refused: Compose still deploys what either sets, so what this run did not
     # grade fails closed, the same as an `include:` it could not follow.
     for env_path, message in selection.gaps:
-        gap_channel.extend(
+        _file_gaps(
             _report_coverage_gaps(
                 env_path, (message,), fatal=gap_is_fatal, remedy=gap_remedy
             )
@@ -1511,7 +1530,7 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
             continue
 
         read.update(_sources(lines))
-        gap_channel.extend(
+        _file_gaps(
             _report_coverage_gaps(filepath, gaps, fatal=gap_is_fatal, remedy=gap_remedy)
         )
         for note in unresolved_mount_sources(data):
@@ -1566,7 +1585,7 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
             # Part of the document was never graded, which is what a coverage
             # gap means; the findings graded before the stop are still reported.
             findings = limit.findings
-            gap_channel.extend(
+            _file_gaps(
                 _report_coverage_gaps(
                     filepath, (str(limit),), fatal=gap_is_fatal, remedy=gap_remedy
                 )

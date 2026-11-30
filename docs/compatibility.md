@@ -243,6 +243,14 @@ document the tool never called insecure. So, post-1.0:
   surface findings that were previously invisible, and that is the
   new-findings class above.
 
+One condition is on that runway now. A project's `.env`, an included file's
+own `.env`, or a `compose.override.yml` that is a **named pipe**, or a link to
+one, is opened by Compose, which deploys what it reads from it. compose-lint
+reads regular files only, since reading a pipe consumes it and can block
+forever, and it treated the pipe as an absent file with nothing said. From
+the release after 1.9.0 it is an `unread_input` warning that names the file
+and changes no exit code. From 1.10.0 it is a coverage gap and exits 2.
+
 Neither is a change to the exit-code contract: `0` / `1` / `2` keep their
 meanings and no code is added. The reasoning is recorded in
 [ADR-036](adr/036-resolve-references-that-stay-inside-the-project.md), which

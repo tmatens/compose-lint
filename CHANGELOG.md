@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose presence could not be told is since the fix below. Both are named
   now. No run changes: this is the list catching up with the tool.
 
+- **Announced: a `.env` or an override that is a named pipe becomes a
+  coverage gap in 1.10.0.** Compose opens a named pipe where it expects the
+  project's `.env`, an included file's own `.env`, or `compose.override.yml`,
+  and deploys what it reads from it (measured on 5.5.0 and 5.8.1).
+  compose-lint reads regular files only, and it treated the pipe as an absent
+  file: a value or a key supplied through one deployed, the run passed, and
+  nothing said the file had not been read. It is now an `unread_input`
+  warning, on stderr and in JSON `warnings[]` and SARIF notifications, that
+  names the file. It changes no exit code in this release. 1.10.0 makes it a
+  coverage gap (exit 2), accepted by `--allow-partial-coverage` like any
+  other ([#1399](https://github.com/tmatens/compose-lint/issues/1399)).
+
 ### Fixed
 
 - **A path that cannot be examined is reported as that, not as an internal

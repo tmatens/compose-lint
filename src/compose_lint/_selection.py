@@ -41,18 +41,26 @@ smaller set is a project Compose never loads.
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from compose_lint._env_file import ENV_FILENAME, env_read_failure, read_env
+from compose_lint._env_file import (
+    ENV_FILENAME,
+    PIPE_REASON,
+    env_read_failure,
+    read_env,
+)
 from compose_lint._safe_read import (
     UnusablePathError,
     is_file,
     is_symlink,
     out_of_reach,
+    status,
 )
+from compose_lint.models import AnnouncedGap, announced
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -491,6 +499,17 @@ def _with_override(
     # ends it at the load.
     candidate = _override_beside(Path(path))
     if candidate is None:
+        pipe = _override_pipe_beside(Path(path))
+        if pipe is not None:
+            gap: tuple[str, str] = (
+                str(pipe),
+                announced(
+                    f"not merged because {PIPE_REASON}, so what Compose "
+                    "merges from it was not graded."
+                ),
+            )
+            if gap not in gaps:
+                gaps.append(gap)
         return DocumentGroup(path)
     if _links_outside(candidate):
         gap = (str(candidate), _OUTSIDE_NOT_MERGED)
@@ -510,6 +529,22 @@ def _override_beside(base: Path) -> Path | None:
     return present[0] if present else None
 
 
+def _override_pipe_beside(base: Path) -> Path | None:
+    """An override beside ``base`` that is a named pipe, if there is one.
+
+    Compose opens it and merges what it reads (measured on 5.5.0 and 5.8.1).
+    It is not a regular file, so :func:`_override_beside` does not see it and
+    the run graded the base alone, with nothing saying so.
+    """
+    if base.name not in COMPOSE_FILENAMES:
+        return None
+    for name in OVERRIDE_SEARCH:
+        info = status(base.parent / name)
+        if info is not None and stat.S_ISFIFO(info.st_mode):
+            return base.parent / name
+    return None
+
+
 def _unreadable_env(directory: Path) -> list[tuple[str, str]]:
     """The gap for a ``.env`` in ``directory`` that exists and was not read."""
     failure = env_read_failure(directory, within=directory)
@@ -520,6 +555,8 @@ def _unreadable_env(directory: Path) -> list[tuple[str, str]]:
         "documents and supplied no values. Compose reads it anyway, so any "
         "value it sets was not graded."
     )
+    if isinstance(failure, AnnouncedGap):
+        message = announced(message)
     return [(str(directory / ENV_FILENAME), message)]
 
 
