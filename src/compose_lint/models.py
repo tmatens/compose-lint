@@ -77,8 +77,33 @@ class DiagnosticKind(enum.Enum):
     # supplies were not graded. Warning only. (The `.env` and `COMPOSE_FILE`
     # cases were warnings too until they became coverage gaps.) In 1.2 it
     # also covered a job with `extends:`, since resolved, and the hooks and
-    # jobs of a document past the unit bound, since refused (ADR-040).
+    # jobs of a document past the unit bound, since refused (ADR-040). From
+    # the release after 1.9.0 it covers a `.env` or an override that is a
+    # named pipe, on its runway to a coverage gap (`AnnouncedGap`).
     UNREAD_INPUT = "unread_input"
+
+
+class AnnouncedGap(str):
+    """A coverage gap in the release before it is enforced.
+
+    A new coverage-gap condition turns a run that passed into one that exits
+    2, and ``--fail-on`` cannot absorb it, so it is announced one release
+    ahead (ADR-036): reported as an ``unread_input`` warning that changes no
+    exit code, then enforced in the next MINOR. A gap carrying this type is
+    in that first release. Enforcing it is deleting the wrapper at the place
+    that makes it.
+    """
+
+
+# The release that enforces what this one announces.
+ENFORCED_IN = "1.10.0"
+
+
+def announced(message: str) -> AnnouncedGap:
+    """``message`` as an announced gap, naming the release that enforces it."""
+    return AnnouncedGap(
+        f"{message} compose-lint {ENFORCED_IN} reports this as a coverage gap (exit 2)."
+    )
 
 
 @dataclass(frozen=True)
