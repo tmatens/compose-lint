@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a batch is still linted. A directory that cannot be searched for a
   Compose file is reported as a coverage gap, and a config file that cannot
   be looked for is a config error and is not treated as absent.
+  A working directory that cannot be named is one error too: one removed
+  under the run, or on macOS one that may not be searched, where
+  `os.getcwd()` fails and Linux's does not.
 
 ## [1.9.0] - 2026-11-28
 

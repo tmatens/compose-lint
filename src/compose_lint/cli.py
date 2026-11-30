@@ -139,6 +139,27 @@ if TYPE_CHECKING:
     from compose_lint.models import TextEdit
 
 
+def _require_working_directory(args: argparse.Namespace) -> None:
+    """Exit 2 when the working directory cannot be named.
+
+    Every relative path a run handles is resolved from it: the identity of a
+    file, the repository root, where a report is written. ``os.getcwd()``
+    fails when the directory was removed under the process, and on macOS also
+    when it or a parent may not be searched, which Linux allows. Asked once,
+    before a file is selected, so that is one error and not a traceback from
+    whichever ``Path.absolute()`` ran first.
+    """
+    try:
+        os.getcwd()
+    except OSError as exc:
+        _exit_2_with_envelope(
+            args,
+            "the working directory could not be read "
+            f"({exc.strerror or exc}), so no path can be resolved from it. "
+            "Run from a directory the user compose-lint runs as may search.",
+        )
+
+
 def _plan(args: argparse.Namespace, files: list[str] | None = None) -> Selection:
     """Decide which documents this run grades, and say how it decided.
 
@@ -161,6 +182,7 @@ def _plan(args: argparse.Namespace, files: list[str] | None = None) -> Selection
     ``-f`` names one project and positional paths name one project each, so
     the two together have no single reading and are refused (ADR-044).
     """
+    _require_working_directory(args)
     positional = args.files if files is None else files
     project_files = args.project_files or []
     if project_files and positional:

@@ -19,6 +19,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -44,6 +45,38 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.skipif(
     os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
     reason="needs POSIX modes that bind the user running the tests",
+)
+
+
+def _getcwd_needs_search() -> bool:
+    """Whether ``os.getcwd()`` fails in a directory that may not be searched.
+
+    It does on macOS and does not on Linux, where the kernel answers from
+    what it already holds. Where it fails, a run in such a directory stops at
+    the working directory, before any of the sites below is reached.
+    """
+    if os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0):
+        return False
+    here = os.getcwd()
+    probe = tempfile.mkdtemp()
+    try:
+        os.chdir(probe)
+        os.chmod(probe, 0o000)
+        try:
+            os.getcwd()
+        except OSError:
+            return True
+        return False
+    finally:
+        os.chmod(probe, stat.S_IRWXU)
+        os.chdir(here)
+        os.rmdir(probe)
+
+
+GETCWD_NEEDS_SEARCH = _getcwd_needs_search()
+_needs_getcwd_without_search = pytest.mark.skipif(
+    GETCWD_NEEDS_SEARCH,
+    reason="here a run in an unsearchable directory stops at os.getcwd()",
 )
 
 BASE = "services:\n  web:\n    image: nginx\n"
@@ -254,7 +287,14 @@ def test_an_unusable_path_is_reported_without_a_traceback(
     assert "internal error" not in output, output
     assert "Traceback" not in output, output
     assert "This is a bug in compose-lint" not in output, output
-    assert code == expected, output
+    closes_cwd = any(Path(cwd).is_relative_to(target) for target, _mode in modes)
+    if GETCWD_NEEDS_SEARCH and closes_cwd:
+        # macOS: the working directory itself cannot be named, so the run
+        # stops there, with its own message.
+        assert code == 2, output
+        assert "working directory could not be read" in output
+    else:
+        assert code == expected, output
 
 
 def test_the_scenarios_cover_every_way_in() -> None:
@@ -267,6 +307,7 @@ def test_the_scenarios_cover_every_way_in() -> None:
 # --- what each run says -------------------------------------------------------
 
 
+@_needs_getcwd_without_search
 def test_an_unsearchable_directory_is_named_once_with_its_own_remedy(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -327,6 +368,7 @@ def test_a_config_that_cannot_be_examined_is_a_config_error(
     assert "Cannot read config file: L/c.yml: Permission denied" in output
 
 
+@_needs_getcwd_without_search
 def test_a_config_that_cannot_be_looked_for_is_not_treated_as_absent(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -340,6 +382,7 @@ def test_a_config_that_cannot_be_looked_for_is_not_treated_as_absent(
         assert "Cannot tell whether there is a config file" in output
 
 
+@_needs_getcwd_without_search
 def test_json_carries_the_error(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -585,3 +628,53 @@ def test_a_site_with_no_answer_of_its_own_still_reports_plainly(
         assert code == 2
         assert "some/path: could not be examined (Input/output error)" in output
         assert "internal error" not in output
+
+
+# --- the working directory itself ---------------------------------------------
+
+
+def test_a_working_directory_that_cannot_be_named_is_one_error(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # What macOS does in a directory that may not be searched, made to
+    # happen anywhere. Every relative path is resolved from the working
+    # directory, so this was a traceback from whichever call asked first.
+    _build(project, _ONE)
+    monkeypatch.chdir(project)
+
+    def denied() -> str:
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(os, "getcwd", denied)
+
+    for argv in (
+        ["compose.yml"],
+        ["--format", "json", "compose.yml"],
+        ["fix", "compose.yml"],
+        ["init", "compose.yml"],
+        [],
+    ):
+        with pytest.raises(SystemExit) as raised:
+            cli.main(argv)
+        output = "".join(capsys.readouterr())
+        assert raised.value.code == 2, output
+        assert "working directory could not be read (Permission denied)" in output
+        assert "internal error" not in output
+        assert "Traceback" not in output
+
+
+def test_a_working_directory_removed_under_the_run_is_one_error(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gone = project / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main([])
+    output = "".join(capsys.readouterr())
+
+    assert raised.value.code == 2, output
+    assert "working directory could not be read" in output
+    assert "internal error" not in output
