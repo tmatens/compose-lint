@@ -27,9 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   service's `env_file:`, an `include:` or `extends:` path, or the working
   directory itself. Each now prints one `Error:` line that names the path
   and the reason. The exit code was already 2 and still is, and the rest of
-  a batch is still linted. A directory that cannot be searched for a
-  Compose file is reported as a coverage gap, and a config file that cannot
-  be looked for is a config error and is not treated as absent.
+  a batch is still linted. No coverage-gap condition is added: a directory
+  that cannot be searched for a Compose file is an error, as a file that
+  cannot be read is. A config file that cannot be looked for is a config
+  error and is not treated as absent.
   A working directory that cannot be named is one error too: one removed
   under the run, or on macOS one that may not be searched, where
   `os.getcwd()` fails and Linux's does not.

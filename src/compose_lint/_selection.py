@@ -114,27 +114,14 @@ _OUTSIDE_NOT_MERGED = (
 )
 
 
-class NotExaminedGap(str):
-    """The gap for a directory that could not be searched for a Compose file.
+class DirectoryNotSearchedError(UnusablePathError):
+    """Raised when a directory could not be searched for a Compose file.
 
-    Marked so the CLI gives it a remedy of its own. The one it gives the
-    other gaps that leave nothing to lint is about links.
+    No file was named and none could be looked for, so nothing was selected
+    and there is no part of a stack that went ungraded. That is a run that
+    could not start, which the CLI reports as an error, and not a coverage
+    gap (ADR-036 keeps that list closed).
     """
-
-
-def _not_searched(reason: str) -> NotExaminedGap:
-    return NotExaminedGap(
-        f"not searched for a Compose file because it could not be examined "
-        f"({reason}), so nothing in it was graded."
-    )
-
-
-def _override_not_examined(reason: str) -> str:
-    """The gap for an override whose presence could not be told."""
-    return (
-        f"not merged because it could not be examined ({reason}), so what "
-        "Compose would merge from it was not graded."
-    )
 
 
 # A `-f` file that is such a link. Compose loads every file it is given or
@@ -329,7 +316,7 @@ def _plan_discovered(
     except UnusablePathError as exc:
         # Asked before the `.env` is, so a directory that cannot be searched
         # is reported once, as that, and not as an unreadable `.env`.
-        return Selection(gaps=((str(directory), _not_searched(exc.reason)),))
+        raise DirectoryNotSearchedError(directory, exc.reason) from exc
     selected, notes, gaps = _compose_file_entries(
         directory, read_env_files=read_env_files
     )
@@ -498,13 +485,11 @@ def _with_override(
     """
     if not merge_overrides:
         return DocumentGroup(path)
-    try:
-        candidate = _override_beside(Path(path))
-    except UnusablePathError as exc:
-        gap = (exc.path, _override_not_examined(exc.reason))
-        if gap not in gaps:
-            gaps.append(gap)
-        return DocumentGroup(path)
+    # An override that cannot be looked for is not one that is absent, and
+    # merging without it would grade a stack Compose may not build. The
+    # error is left to end the run (`cli.main`), as an unreadable override
+    # ends it at the load.
+    candidate = _override_beside(Path(path))
     if candidate is None:
         return DocumentGroup(path)
     if _links_outside(candidate):

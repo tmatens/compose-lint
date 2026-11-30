@@ -46,9 +46,9 @@ from compose_lint._safe_read import (
     status,
 )
 from compose_lint._selection import (
+    DirectoryNotSearchedError,
     DocumentGroup,
     MergeReason,
-    NotExaminedGap,
     Selection,
     plan_documents,
 )
@@ -191,12 +191,20 @@ def _plan(args: argparse.Namespace, files: list[str] | None = None) -> Selection
             "-f/--file names the files of one project, and a FILE argument "
             "names a project of its own; pass one or the other",
         )
-    selection = plan_documents(
-        positional,
-        project_files=project_files,
-        read_env_files=not args.no_env,
-        merge_overrides=not args.no_merge_overrides,
-    )
+    try:
+        selection = plan_documents(
+            positional,
+            project_files=project_files,
+            read_env_files=not args.no_env,
+            merge_overrides=not args.no_merge_overrides,
+        )
+    except DirectoryNotSearchedError as exc:
+        _exit_2_with_envelope(
+            args,
+            f"{exc.path}: could not be searched for a Compose file "
+            f"({exc.reason}). Check that the user compose-lint runs as may "
+            "read and search it.",
+        )
     for note in selection.notes:
         emit(f"note: {note}")
     if args.no_env:
@@ -328,17 +336,19 @@ def _config_start(selection: Selection) -> Path:
     file's directory for the project directory. Callers have already exited
     when nothing was selected.
 
-    A first document that cannot be examined has no config beside it worth
-    asking about: the load reports the file, and looking for its config first
-    reported a ``.compose-lint.yml`` nobody named. The run directory's config
-    is the one in force then, as it is for a file with none of its own.
+    ADR-039 says the first Compose file the run *lints*. A document that
+    cannot be examined is not linted, and the load reports it; looking for a
+    config beside it first reported a ``.compose-lint.yml`` nobody named. So
+    it is the first document that can be examined, and the run directory
+    when none can, as for a file with no config of its own.
     """
-    primary = selection.groups[0].primary
-    try:
-        status(primary, follow=False)
-    except UnusablePathError:
-        return Path(".")
-    return Path(primary).parent
+    for group in selection.groups:
+        try:
+            status(group.primary, follow=False)
+        except UnusablePathError:
+            continue
+        return Path(group.primary).parent
+    return Path(".")
 
 
 # Flags handled by the top-level parser, not `check`. A flag-only invocation
@@ -1088,11 +1098,6 @@ _NOTHING_LEFT_REMEDY = _Remedy(
     "Name the file it links to, rather than the link, to lint it as given.",
     "Name the file it links to, rather than the link, to lint it as given.",
 )
-# For a directory that could not be searched. Nothing in it is a link to name.
-_NOT_EXAMINED_REMEDY = _Remedy(
-    "Check that the user compose-lint runs as may read and search it.",
-    "Check that the user compose-lint runs as may read and search it.",
-)
 _FIX_GAP_REMEDY = _Remedy(
     f"What was not seen was not fixed. {_MERGED}.",
     f"What was not seen was not fixed. {_FIX_REFERENCE}.",
@@ -1185,14 +1190,7 @@ def _exit_2_with_envelope(
         diagnostic
         for env_path, gap in gaps
         for diagnostic in _report_coverage_gaps(
-            env_path,
-            (gap,),
-            fatal=True,
-            remedy=(
-                _NOT_EXAMINED_REMEDY
-                if isinstance(gap, NotExaminedGap)
-                else _NOTHING_LEFT_REMEDY
-            ),
+            env_path, (gap,), fatal=True, remedy=_NOTHING_LEFT_REMEDY
         )
     ]
     emit(f"Error: {message}")

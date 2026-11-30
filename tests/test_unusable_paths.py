@@ -319,9 +319,9 @@ def test_an_unsearchable_directory_is_named_once_with_its_own_remedy(
     code, output = _run(project, ".", _HERE, (), monkeypatch, capsys)
 
     assert code == 2
-    assert "not searched for a Compose file" in output
-    assert "Permission denied" in output
+    assert ".: could not be searched for a Compose file (Permission denied)" in output
     assert "may read and search it" in output
+    assert output.count("Error:") == 1, output
     assert ".env" not in output
     assert "links to" not in output
 
@@ -391,7 +391,12 @@ def test_json_carries_the_error(
     code, output = _run(project, ".", _HERE, ("--format", "json"), monkeypatch, capsys)
 
     assert code == 2
-    assert '"kind": "coverage_gap"' in output
+    # A run that could not start, not part of a stack left ungraded: the
+    # list of coverage-gap conditions is closed (ADR-036), and this is not
+    # on it.
+    assert '"kind": "run"' in output
+    assert '"kind": "coverage_gap"' not in output
+    assert "could not be searched for a Compose file" in output
     assert "internal error" not in output
 
 
@@ -553,16 +558,18 @@ def test_a_dotenv_that_cannot_be_looked_for_is_a_gap(
     assert "internal error" not in output
 
 
-def test_an_override_that_cannot_be_looked_for_is_a_gap(
+def test_an_override_that_cannot_be_looked_for_ends_the_run(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Not absent: merging without it would grade a stack Compose may not
+    # build. An error, as an override that cannot be read is at the load.
     _build(project, _ONE)
     _fail_status_of(monkeypatch, "compose.override.yml")
 
     code, output = _main(("compose.yml",), project, monkeypatch, capsys)
 
     assert code == 2
-    assert "compose.override.yml: not merged because it could not be examined" in (
+    assert "compose.override.yml: could not be examined (Input/output error)" in (
         output
     )
     assert "internal error" not in output
@@ -678,3 +685,25 @@ def test_a_working_directory_removed_under_the_run_is_one_error(
     assert raised.value.code == 2, output
     assert "working directory could not be read" in output
     assert "internal error" not in output
+
+
+def test_the_config_is_looked_for_beside_the_first_file_that_is_linted(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # ADR-039: beside the first Compose file the run lints. A file that
+    # cannot be examined is not linted, so the next one's directory is asked.
+    _build(
+        project,
+        {
+            "L/compose.yml": BASE,
+            "app/compose.yml": BASE,
+            "app/.compose-lint.yml": "rules:\n  CL-0004:\n    enabled: false\n",
+        },
+    )
+    argv = ("L/compose.yml", "app/compose.yml")
+
+    code, output = _run(project, ".", _L, argv, monkeypatch, capsys)
+
+    assert code == 2
+    assert "L/compose.yml: Cannot read file" in output
+    assert "config: app/.compose-lint.yml" in output

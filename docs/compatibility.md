@@ -184,9 +184,7 @@ the repository, or into its `.git` directory, which is never read.
   refuses all of these.
 - **A `.env` Compose reads that compose-lint could not**: the project's, or
   an included file's own, that exists but is not valid UTF-8, is larger than
-  the 256 KiB read cap, or is a symlink out of reach. The same holds when
-  whether there is one cannot be told, because its directory may not be
-  searched.
+  the 256 KiB read cap, or is a symlink out of reach.
 - **An `include:` entry's `env_file:` that could not be read**: a path
   written out of the repository (with `..` or as an absolute path, other than
   `/dev/null`), interpolated with no shipped value, a symlink out of reach,
@@ -201,10 +199,6 @@ the repository, or into its `.git` directory, which is never read.
   reach**, whether it was discovered or named on the command line. One named
   with `-f` stops its whole project, so nothing in that project is graded
   ([ADR-044](adr/044-name-a-project-with-f.md)).
-- **A directory that cannot be searched for a Compose file**, when no file
-  was named, and a `compose.override.yml` whose presence cannot be told. The
-  usual cause is permissions: the Docker image runs as UID 65532, and a
-  project directory with mode 700 is closed to it.
 - **A document that reaches the 20,000-findings limit**: grading stops there.
   The findings graded before the stop are still reported.
 - **A value too long or too deep to interpolate**: one carrying `${...}`
