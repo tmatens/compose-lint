@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Color](docs/cli.md#color) section now shows `-t` for a terminal session
   and `FORCE_COLOR=1` as the alternative, and says what each does to output
   sent to a file or a pipe. The Docker Hub overview links to it.
+- **The coverage-gap list names every cause of an unread `.env`.** The entry
+  in [compatibility.md](docs/compatibility.md) listed a `.env` that is not
+  valid UTF-8, is over the read cap, or links out of reach. A `.env` the
+  process may not read has been reported as the same gap all along, and one
+  whose presence could not be told is since the fix below. Both are named
+  now. No run changes: this is the list catching up with the tool.
 
 ### Fixed
 
