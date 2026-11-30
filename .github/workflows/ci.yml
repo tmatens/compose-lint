@@ -752,7 +752,7 @@ jobs:
           platforms: linux/amd64
           provenance: false
           # renovate: datasource=docker depName=docker/buildkit-syft-scanner
-          sbom: generator=docker/buildkit-syft-scanner:1.12.1@sha256:873a7458c3c8ac8e32c7b796c10e1600b07b963d2aa000a72a2d97aaaa2d6315
+          sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           outputs: type=local,dest=${{ runner.temp }}/image-sbom
           cache-from: type=gha,scope=amd64
       - name: Image SBOM lists Debian packages with their release
