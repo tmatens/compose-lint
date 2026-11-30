@@ -207,7 +207,7 @@ jobs:
           for s in dist/*.tar.gz; do tar -xzf "${s}" -C sbom-src/sdist; done
           ls sbom-src/wheel sbom-src/sdist
       - name: Generate SPDX SBOM for dists
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         env:
           SYFT_SELECT_CATALOGERS: python
         with:
@@ -539,7 +539,7 @@ jobs:
       # separate: this step writes the SARIF with `exit-code: false`,
       # and the gate below decides the release.
       - name: Write the Scout SARIF
-        uses: docker/scout-action@e7e2a72bf1485d10a58f30696b6c513b261ce4fa # v1.29.0
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
           image: local://composelint/compose-lint:scout
@@ -569,7 +569,7 @@ jobs:
       # it, and a gate that exits non-zero should not overwrite the
       # artifact the upload below depends on.
       - name: Fail the release on a critical CVE
-        uses: docker/scout-action@e7e2a72bf1485d10a58f30696b6c513b261ce4fa # v1.29.0
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
           image: local://composelint/compose-lint:scout
@@ -741,7 +741,7 @@ jobs:
           merge-multiple: true
           path: /tmp/digests
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -855,7 +855,7 @@ jobs:
             exit 1
           fi
       - name: Generate SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: composelint/compose-lint@${{ steps.inspect.outputs.digest }}
           format: spdx-json

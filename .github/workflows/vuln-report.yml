@@ -120,7 +120,7 @@ jobs:
         uses: $/.github/actions/preseed-scout-cli
 
       - name: Scan published image for fixable CVEs (all severities)
-        uses: docker/scout-action@e7e2a72bf1485d10a58f30696b6c513b261ce4fa # v1.29.0
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
           image: composelint/compose-lint:latest
@@ -137,7 +137,7 @@ jobs:
       # Same image, same document, no `only-fixed`: everything the image is
       # still reported for once the not_affected statements are applied.
       - name: Scan published image for every remaining CVE
-        uses: docker/scout-action@e7e2a72bf1485d10a58f30696b6c513b261ce4fa # v1.29.0
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
           image: composelint/compose-lint:latest
