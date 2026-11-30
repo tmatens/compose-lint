@@ -12,6 +12,10 @@ condition was added with no release announcing it (see the 2026-11-29
 amendment to ADR-036). So the entries are pinned here. This test cannot tell
 a new condition from a clarification; it makes whoever edits the list say
 which it is, in the same change, by editing the pin.
+
+It sees entries, not behaviour. A new *cause* under an entry that is already
+here changes exit codes the same way and leaves this test green, so the pull
+request template asks the question on every change as well.
 """
 
 from __future__ import annotations
