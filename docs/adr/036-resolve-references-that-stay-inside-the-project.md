@@ -308,3 +308,42 @@ include tree. compose-lint left such a value unresolved, or built it from
 the file's own name. It now resolves each layer under the ones outside it,
 the rule the first amendment of this date already applies to an entry's
 `env_file:`.
+
+**Amendment (2026-11-29): what adding a condition means, and one that
+skipped the runway.** Decision 8's table gives "Add an exit-2 coverage-gap
+condition" a one-release runway. This says what counts, because the question
+came up twice in one day and the table does not answer it.
+
+*Adding* a condition means creating a gap: some run that exited 0 or 1 exits
+2 after the change. That is the case the runway exists for, a
+threshold-gated pipeline turning red on a document the tool never called
+insecure, and it is how the rule was used for the job `extends:` gap, which
+1.2.0 announced as a warning before any run changed its exit code.
+
+Two changes are not adding one, because no run changes its exit code:
+
+- Naming in the list a cause the tool already reports, or rewording an
+  entry. The list is catching up with the tool, as it did when #963 rebuilt
+  it from every place the code raises a gap.
+- Changing how a run that already exited 2 is reported: a crash that becomes
+  an error or a gap, as in #1398.
+
+Both are clarifications under
+[ADR-030](030-the-policy-is-part-of-the-contract.md), and so is this
+amendment: the obligation is the one decision 8 already states.
+
+**One condition was added without the runway.** The first amendment of
+2026-11-23 made an `include:` entry's unreadable `env_file:` a coverage gap.
+A project whose entry names a missing or out-of-repository env file went
+from exit 0 or 1 to exit 2, which is adding a condition, and it shipped in
+1.8.1 with no earlier release announcing it. That was an oversight. It was
+not an exception: nothing in this decision exempts a condition that arrives
+with a grading fix, and none is created here. Under ADR-030 a change already
+shipped is not judged again, so 1.8.1 stands as released, and the rule is
+unchanged for the next condition.
+
+Nothing asked the question when the list changed, which is how it was
+missed. `tests/test_coverage_gap_list.py` now pins the list's entries. A
+change that adds or removes one fails until the pin is edited, and the
+failure asks whether the change is a new condition, a retired one or a
+clarification. The test cannot tell which; it makes the change say.
