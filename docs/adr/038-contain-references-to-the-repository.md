@@ -168,3 +168,28 @@ amended to say "repository". `docs/compatibility.md`'s gap list,
 `docs/what-a-run-reads.md`, `docs/how-it-works.md` and the README describe
 the new line. `_safe_read.escapes_project` is unchanged and still the one
 physical test; `containment_root` is the only place the root is chosen.
+
+**Amendment (2026-11-29, issue #1397): a parent that cannot be searched.**
+Decision 1 finds the root by walking parents for a `.git` entry. It did not
+say what happens when a parent cannot be asked: a directory the process may
+not search gives no answer about what it holds. Until #1398 that ended the
+run as an internal error.
+
+The walk stops at the first directory that cannot be examined. The root is
+then the next answer decision 1 already gives: the run directory when it
+contains the project, and otherwise the project directory.
+
+It does not continue upward. A `.git` found above a directory that could not
+be examined would make the root wider than anything the walk could confirm,
+and the directory it skipped may itself be a repository, which decision 1
+makes its own root. Stopping can only narrow the root. A narrower root
+refuses a link it might have followed, which is a coverage gap and exit 2,
+and never reads a file a wider one would have refused.
+
+**Policy class:** none. Every run this reaches ended in exit 2 before, so
+nothing that was graded is graded differently.
+
+**Verified:** `tests/test_unusable_paths.py` builds a repository whose
+project sits under a directory with mode 000 and asserts the root is not the
+repository; the `parent-of-cwd` rows run `check`, `fix` and `init` from
+inside one.
