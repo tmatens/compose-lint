@@ -47,7 +47,12 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from compose_lint._env_file import ENV_FILENAME, env_read_failure, read_env
-from compose_lint._safe_read import out_of_reach
+from compose_lint._safe_read import (
+    UnusablePathError,
+    is_file,
+    is_symlink,
+    out_of_reach,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -107,6 +112,31 @@ _OUTSIDE_NOT_MERGED = (
     "not merged because it links to a file outside the repository (refused "
     "rather than read), so what Compose would merge from it was not graded."
 )
+
+
+class NotExaminedGap(str):
+    """The gap for a directory that could not be searched for a Compose file.
+
+    Marked so the CLI gives it a remedy of its own. The one it gives the
+    other gaps that leave nothing to lint is about links.
+    """
+
+
+def _not_searched(reason: str) -> NotExaminedGap:
+    return NotExaminedGap(
+        f"not searched for a Compose file because it could not be examined "
+        f"({reason}), so nothing in it was graded."
+    )
+
+
+def _override_not_examined(reason: str) -> str:
+    """The gap for an override whose presence could not be told."""
+    return (
+        f"not merged because it could not be examined ({reason}), so what "
+        "Compose would merge from it was not graded."
+    )
+
+
 # A `-f` file that is such a link. Compose loads every file it is given or
 # refuses the project, so there is no smaller set to grade in its place.
 _OUTSIDE_STOPS_PROJECT = (
@@ -240,6 +270,14 @@ def _plan_project(project: list[str], *, read_env_files: bool) -> Selection:
             gaps.append(gap)
     if gaps:
         return Selection(gaps=tuple(gaps))
+    if any(_unexaminable(Path(path)) for path in project):
+        # Left for the load to report, as a missing file is. Its `.env` and
+        # its override sit behind the same directory, and a gap for each
+        # would say the one thing three times.
+        return Selection(
+            groups=(DocumentGroup(first, tuple(project[1:]), MergeReason.FLAG),),
+            consumed=frozenset(_key(path) for path in project[1:]),
+        )
 
     notes: list[str] = []
     if read_env_files:
@@ -254,7 +292,10 @@ def _plan_project(project: list[str], *, read_env_files: bool) -> Selection:
                 "select documents, because -f names them and Compose gives -f "
                 "precedence."
             )
-    override = _override_beside(Path(first))
+    try:
+        override = _override_beside(Path(first))
+    except UnusablePathError:
+        override = None  # the note below is advice; -f does not merge it
     # An override that -f names itself is merged, as one of the project's
     # files, so the note would contradict the merge warning beside it.
     named = {_key(path) for path in project}
@@ -283,6 +324,12 @@ def _plan_discovered(
     asked "what does this project lint to", and the project's own answer is the
     file list Compose would load.
     """
+    try:
+        present = [name for name in COMPOSE_FILENAMES if is_file(directory / name)]
+    except UnusablePathError as exc:
+        # Asked before the `.env` is, so a directory that cannot be searched
+        # is reported once, as that, and not as an unreadable `.env`.
+        return Selection(gaps=((str(directory), _not_searched(exc.reason)),))
     selected, notes, gaps = _compose_file_entries(
         directory, read_env_files=read_env_files
     )
@@ -297,10 +344,8 @@ def _plan_discovered(
             gaps=tuple(gaps),
         )
     discovered = []
-    for name in COMPOSE_FILENAMES:
+    for name in present:
         candidate = directory / name
-        if not candidate.is_file():
-            continue
         if _links_outside(candidate):
             gaps.append((str(candidate), _OUTSIDE_NOT_LINTED))
             continue
@@ -331,6 +376,12 @@ def _plan_named(
             gap = (path, _OUTSIDE_NOT_LINTED)
             if gap not in gaps:
                 gaps.append(gap)
+            continue
+        if _unexaminable(Path(path)):
+            # Left for the load to report, as a missing file is, and without
+            # a gap each for the `.env` and override behind the same failure.
+            groups.append(DocumentGroup(path))
+            planned.add(_key(path))
             continue
         directory = Path(path).parent
         selected, file_notes, file_gaps = _compose_file_entries(
@@ -416,9 +467,24 @@ def _links_outside(path: Path) -> bool:
     # missing. Those skipped the rule and went on to be opened. A link is asked
     # about whatever it points at; only a path that is neither a link nor a
     # regular file has nothing to ask.
-    if not path.is_symlink() and not path.is_file():
+    #
+    # A path whose status cannot be read has nothing to ask either. The same
+    # failure meets the open that follows, and the load reports it.
+    try:
+        if not is_symlink(path) and not is_file(path):
+            return False
+    except UnusablePathError:
         return False
     return out_of_reach(path, path.parent)
+
+
+def _unexaminable(path: Path) -> bool:
+    """Whether ``path``'s status cannot be read (not: whether it is missing)."""
+    try:
+        is_symlink(path)
+    except UnusablePathError:
+        return True
+    return False
 
 
 def _with_override(
@@ -432,7 +498,13 @@ def _with_override(
     """
     if not merge_overrides:
         return DocumentGroup(path)
-    candidate = _override_beside(Path(path))
+    try:
+        candidate = _override_beside(Path(path))
+    except UnusablePathError as exc:
+        gap = (exc.path, _override_not_examined(exc.reason))
+        if gap not in gaps:
+            gaps.append(gap)
+        return DocumentGroup(path)
     if candidate is None:
         return DocumentGroup(path)
     if _links_outside(candidate):
@@ -448,7 +520,7 @@ def _override_beside(base: Path) -> Path | None:
     if base.name not in COMPOSE_FILENAMES:
         return None
     present = [
-        base.parent / name for name in OVERRIDE_SEARCH if (base.parent / name).is_file()
+        base.parent / name for name in OVERRIDE_SEARCH if is_file(base.parent / name)
     ]
     return present[0] if present else None
 
@@ -471,7 +543,9 @@ def env_file_for(directory: Path, *, read_env_files: bool) -> str | None:
     if not read_env_files:
         return None
     candidate = directory / ENV_FILENAME
-    return str(candidate) if candidate.is_file() else None
+    # An unusable `.env` is not one that will be read. `env_read_failure`
+    # is what reports it.
+    return str(candidate) if is_file(candidate, unusable=False) else None
 
 
 def _compose_file_entries(
@@ -552,7 +626,7 @@ def _resolve_entry(directory: Path, entry: str) -> str | None:
     if not parts:
         return None
     candidate = directory.joinpath(*parts)
-    if not candidate.is_file():
+    if not is_file(candidate, unusable=False):
         return None
     # Second gate, on this filesystem rather than on the spelling. The climb
     # test above is deliberately lexical (ADR-023 §1), and a symlink is

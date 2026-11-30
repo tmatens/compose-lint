@@ -36,10 +36,19 @@ from compose_lint._output import (
     sanitize,
 )
 from compose_lint._report_path import report_path
-from compose_lint._safe_read import containment_root, out_of_reach
+from compose_lint._safe_read import (
+    UnusablePathError,
+    containment_root,
+    exists,
+    is_file,
+    out_of_reach,
+    resolved,
+    status,
+)
 from compose_lint._selection import (
     DocumentGroup,
     MergeReason,
+    NotExaminedGap,
     Selection,
     plan_documents,
 )
@@ -186,7 +195,7 @@ def _note_env_not_read(selection: Selection) -> None:
         {
             str(Path(group.primary).parent / ENV_FILENAME)
             for group in selection.groups
-            if (Path(group.primary).parent / ENV_FILENAME).is_file()
+            if is_file(Path(group.primary).parent / ENV_FILENAME, unusable=False)
         }
     )
     for path in skipped:
@@ -296,8 +305,18 @@ def _config_start(selection: Selection) -> Path:
     The first linted document's directory, as Compose takes the first ``-f``
     file's directory for the project directory. Callers have already exited
     when nothing was selected.
+
+    A first document that cannot be examined has no config beside it worth
+    asking about: the load reports the file, and looking for its config first
+    reported a ``.compose-lint.yml`` nobody named. The run directory's config
+    is the one in force then, as it is for a file with none of its own.
     """
-    return Path(selection.groups[0].primary).parent
+    primary = selection.groups[0].primary
+    try:
+        status(primary, follow=False)
+    except UnusablePathError:
+        return Path(".")
+    return Path(primary).parent
 
 
 # Flags handled by the top-level parser, not `check`. A flag-only invocation
@@ -937,6 +956,17 @@ def _dispatch(args: argparse.Namespace) -> NoReturn:
     _run_check(args)
 
 
+def _exit_on_unusable_path(
+    args: argparse.Namespace | None, exc: UnusablePathError
+) -> NoReturn:
+    """Report a path that could not be examined, and exit 2."""
+    message = f"{exc.path}: could not be examined ({exc.reason})"
+    if args is None:  # pragma: no cover - parsing touches no paths
+        emit(f"Error: {message}")
+        sys.exit(2)
+    _exit_2_with_envelope(args, message)
+
+
 def _exit_on_internal_error(
     args: argparse.Namespace | None, exc: Exception
 ) -> NoReturn:
@@ -983,6 +1013,11 @@ def main(argv: list[str] | None = None) -> NoReturn:
     except BrokenPipeError as exc:
         # Raised by a `print` when the reader closed early (`| head`).
         _abort_on_write_failure(exc)
+    except UnusablePathError as exc:
+        # A path whose status could not be read, at a site with no better
+        # answer of its own. That is a condition of the machine, not a bug,
+        # so it is reported like any other path that could not be used.
+        _exit_on_unusable_path(args, exc)
     except Exception as exc:  # noqa: BLE001 - the last line of the exit contract
         _exit_on_internal_error(args, exc)
     except SystemExit:
@@ -1030,6 +1065,11 @@ _CHECK_GAP_ACCEPTED_REMEDY = _Remedy(f"{_MERGED}.", f"{_FIX_REFERENCE}.")
 _NOTHING_LEFT_REMEDY = _Remedy(
     "Name the file it links to, rather than the link, to lint it as given.",
     "Name the file it links to, rather than the link, to lint it as given.",
+)
+# For a directory that could not be searched. Nothing in it is a link to name.
+_NOT_EXAMINED_REMEDY = _Remedy(
+    "Check that the user compose-lint runs as may read and search it.",
+    "Check that the user compose-lint runs as may read and search it.",
 )
 _FIX_GAP_REMEDY = _Remedy(
     f"What was not seen was not fixed. {_MERGED}.",
@@ -1123,7 +1163,14 @@ def _exit_2_with_envelope(
         diagnostic
         for env_path, gap in gaps
         for diagnostic in _report_coverage_gaps(
-            env_path, (gap,), fatal=True, remedy=_NOTHING_LEFT_REMEDY
+            env_path,
+            (gap,),
+            fatal=True,
+            remedy=(
+                _NOT_EXAMINED_REMEDY
+                if isinstance(gap, NotExaminedGap)
+                else _NOTHING_LEFT_REMEDY
+            ),
         )
     ]
     emit(f"Error: {message}")
@@ -1184,7 +1231,7 @@ def _report_target(written: str) -> Path:
         cwd = Path.cwd()
         typed = Path(os.path.normpath(cwd / path.parent))
         typed_inside = typed.is_relative_to(containment_root(cwd))
-        parent = path.parent.resolve()
+        parent = resolved(path.parent)
         outside = typed_inside and out_of_reach(parent, cwd)
     except (OSError, RuntimeError):  # pragma: no cover - version-dependent
         # A link loop before Python 3.13 (later versions resolve it without
@@ -1231,7 +1278,7 @@ def _write_report(written: str, target: Path, report: str) -> None:
     A missing directory is created here, after the containment check passed
     on its resolved path, which is the path created.
     """
-    existed = target.exists()
+    existed = exists(target, unusable=True)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write(target, report)
@@ -1332,12 +1379,13 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
         _exit_2_with_envelope(args, _nothing_to_lint(selection), gaps=selection.gaps)
 
     config_start = _config_start(selection)
-    config_path = _effective_config_path(args.config, config_start)
-
     try:
         policy = load_policy(args.config, strict=args.strict_config, start=config_start)
     except ConfigError as e:
         _exit_2_with_envelope(args, str(e))
+    # After the load, which has already reported a config that could not be
+    # looked for; asked first, that surfaced from here with no such message.
+    config_path = _effective_config_path(args.config, config_start)
     disabled_rules = policy.disabled
     severity_overrides = policy.overrides
     excluded_services = policy.excluded
@@ -1675,7 +1723,9 @@ def _refuses_write(path: Path) -> bool:
     and the file it overwrites is the policy governing which security rules are
     suppressed.
     """
-    return path.exists() and not os.access(path, os.W_OK)
+    # Unusable counts as there: the write would fail, and saying so before
+    # it is tried is the point of this check.
+    return exists(path, unusable=True) and not os.access(path, os.W_OK)
 
 
 class UnwritableTargetError(OSError):
@@ -1716,10 +1766,8 @@ def _atomic_write(path: Path, content: str) -> None:
     both cases the honest answer is that this write cannot do what the caller
     asked, which is a refusal, not a success (ADR-014: refuse, never guess).
     """
-    try:
-        info: os.stat_result | None = path.lstat()
-    except FileNotFoundError:
-        info = None  # a new file (`init`): nothing to link past or preserve
+    # None for a new file (`init`): nothing to link past or preserve.
+    info = status(path, follow=False)
     if info is not None and stat.S_ISLNK(info.st_mode):
         raise LinkedPathError(
             "is a symbolic link; writing here would replace the link and leave "
@@ -2228,7 +2276,7 @@ def _is_an_input(
     in, which the line map records as each line's source. ``samefile`` rather
     than a path comparison, so a symlink or a hard link to an input counts.
     """
-    if not out_path.exists():
+    if not exists(out_path, unusable=False):
         return False
     inputs = {*paths, *_sources(lines)}
     for candidate in inputs:
@@ -2248,7 +2296,7 @@ def _init_default_output(group: DocumentGroup) -> Path:
     """
     directory = Path(group.primary).parent
     existing = [directory / name for name in CONFIG_FILENAMES]
-    return next((p for p in existing if p.exists()), existing[0])
+    return next((p for p in existing if exists(p)), existing[0])
 
 
 def _note_config_shadowed(out_path: Path, primary: str) -> None:
@@ -2258,9 +2306,12 @@ def _note_config_shadowed(out_path: Path, primary: str) -> None:
     all, so writing ``app/.compose-lint.yml`` stops every suppression in
     ``./.compose-lint.yml`` applying to that project.
     """
-    if out_path.parent == Path(".") or out_path.exists():
+    if out_path.parent == Path(".") or exists(out_path, unusable=True):
         return
-    shadowed = discover_config_path()
+    try:
+        shadowed = discover_config_path()
+    except UnusablePathError:
+        return  # advice only; the write that follows is what matters
     if shadowed is not None:
         emit(
             f"note: {out_path.as_posix()} will be used for {primary} instead of "
@@ -2361,12 +2412,23 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
         # holds at exit 2 on the same crash, is where that surfaces.
         emit(f"Error: {group.primary}: a rule failed; no baseline written")
         sys.exit(2)
-    out_path = (
-        Path(args.output) if args.output is not None else _init_default_output(group)
-    )
+    try:
+        out_path = (
+            Path(args.output)
+            if args.output is not None
+            else _init_default_output(group)
+        )
+    except UnusablePathError as e:
+        emit(f"Error: {e}; no config written")
+        sys.exit(2)
     if not findings:
         emit(f"{named}: no findings; nothing to suppress, not writing {out_path}")
         sys.exit(0)
+    try:
+        present = exists(out_path)
+    except UnusablePathError as e:
+        emit(f"Error: {e}; no config written")
+        sys.exit(2)
 
     if _is_an_input(out_path, group.paths, lines):
         # Before the --force check, because --force means "replace my config",
@@ -2379,7 +2441,7 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
     # Refuse only when we would actually write: a parse error or a clean file
     # above already exited, so reaching here means there is a config to land.
     # Protect deliberate human suppression decisions from a silent clobber.
-    if out_path.exists() and not args.force:
+    if present and not args.force:
         emit(f"Error: {out_path} already exists; pass --force to overwrite")
         sys.exit(2)
 
@@ -2397,7 +2459,7 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
     if args.output is None:
         _note_config_shadowed(out_path, group.primary)
 
-    existed = out_path.exists()
+    existed = present
     try:
         _atomic_write(out_path, render_config(findings))
     except OSError as e:

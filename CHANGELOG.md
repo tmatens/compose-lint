@@ -15,6 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `FORCE_COLOR=1` as the alternative, and says what each does to output
   sent to a file or a pipe. The Docker Hub overview links to it.
 
+### Fixed
+
+- **A path that cannot be examined is reported as that, not as an internal
+  error.** A directory the process may not search, a file name over 255
+  bytes, or a NUL byte written in a path in the Compose file ended the run
+  with a Python traceback and "This is a bug in compose-lint; please report
+  it". The commonest case was the Docker image, which runs as UID 65532,
+  against a project directory with mode 700. `check`, `fix` and `init` were
+  all affected, through a file argument, `-f`, `--config`, `init -o`, a
+  service's `env_file:`, an `include:` or `extends:` path, or the working
+  directory itself. Each now prints one `Error:` line that names the path
+  and the reason. The exit code was already 2 and still is, and the rest of
+  a batch is still linted. A directory that cannot be searched for a
+  Compose file is reported as a coverage gap, and a config file that cannot
+  be looked for is a config error and is not treated as absent.
+
 ## [1.9.0] - 2026-11-28
 
 ### Added
