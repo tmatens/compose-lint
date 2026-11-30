@@ -18,10 +18,11 @@ from compose_lint._safe_read import (
     is_symlink,
     read_text_bounded,
     resolved,
+    status,
 )
 from compose_lint._scalar import as_scalar_text
 from compose_lint._yaml_error import describe_yaml_error, guard_scalar_constructors
-from compose_lint.models import Severity
+from compose_lint.models import ENFORCED_IN, Severity
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -114,6 +115,23 @@ def _present_in(directory: Path) -> list[Path]:
     same as no config: its suppressions and severities would not apply.
     """
     return [directory / name for name in CONFIG_FILENAMES if exists(directory / name)]
+
+
+def _unfollowable_in(directory: Path) -> list[Path]:
+    """The config names in ``directory`` that are links leading nowhere.
+
+    A link that loops, or whose target is missing, answers "nothing is there"
+    to every check that follows links, so it was read as no config at all:
+    ``config: none``, and every suppression and severity in the file someone
+    committed not applied, with nothing saying so. A config that is a
+    directory or cannot be opened has always been an error.
+    """
+    found = []
+    for name in CONFIG_FILENAMES:
+        path = directory / name
+        if is_symlink(path) and status(path) is None:
+            found.append(path)
+    return found
 
 
 def discover_config_path(start: Path | None = None) -> Path | None:
@@ -379,6 +397,19 @@ def _read_raw_config(
         present = []
         try:
             for directory in config_search_dirs(start):
+                for link in _unfollowable_in(directory):
+                    # Announced before it is enforced: a run that passed
+                    # would start exiting 2 (docs/RELEASING.md, the row for
+                    # a refusal Compose does not share).
+                    # diag: config-link-not-followed
+                    _warn(
+                        f"config: {link.as_posix()} is a symbolic link that "
+                        "cannot be followed (it loops, or its target is "
+                        "missing), so it was not read and nothing in it is "
+                        f"in force. compose-lint {ENFORCED_IN} makes this an "
+                        "error.",
+                        strict,
+                    )
                 present = _present_in(directory)
                 if present:
                     break
