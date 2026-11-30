@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The CLI reference says how to get color under `docker run`.** The image
+  prints plain text unless the container has a terminal. The
+  [Color](docs/cli.md#color) section now shows `-t` for a terminal session
+  and `FORCE_COLOR=1` as the alternative, and says what each does to output
+  sent to a file or a pipe. The Docker Hub overview links to it.
+
 ## [1.9.0] - 2026-11-28
 
 ### Added

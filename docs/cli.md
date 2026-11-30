@@ -161,6 +161,19 @@ Windows 10 before version 1511 — gets plain text instead of raw `←[31m` code
 Windows Terminal, VS Code's terminal and Git Bash render color as on any other
 platform.
 
+Under `docker run` the container has no terminal unless you pass `-t`, so the
+report is plain even when you start it from one. Add `-t` when you are reading
+the output at a terminal:
+
+```bash
+docker run --rm -t -v "$(pwd):/src" composelint/compose-lint
+```
+
+Leave `-t` out of scripts and CI: with it, output sent to a file or a pipe
+still carries the color codes, and every line ends in CRLF. `-e FORCE_COLOR=1`
+is the other way to get color from the image. It colors the text report
+wherever it goes, a file or a pipe included, and leaves `--format json` alone.
+
 ## Pager
 
 `--explain` pages its rule doc through `less -RFX` when stdout is a terminal
