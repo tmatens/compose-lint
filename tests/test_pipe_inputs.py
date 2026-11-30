@@ -331,11 +331,14 @@ def test_the_announcement_ships_before_the_release_that_enforces_it() -> None:
     from compose_lint import __version__
 
     assert _release(__version__) < _release(ENFORCED_IN), (
-        f"This is {__version__}, and a warning in it says {ENFORCED_IN} "
-        "enforces a coverage gap (compose_lint.models.ENFORCED_IN).\n"
+        f"This is {__version__}, and warnings in it say {ENFORCED_IN} "
+        "enforces them (compose_lint.models.ENFORCED_IN): a named pipe "
+        "becomes a coverage gap, and a config link that cannot be followed "
+        "becomes a config error.\n"
         f"  * If a release older than {ENFORCED_IN} shipped the warning, "
-        "enforce it now: remove the AnnouncedGap wrappers, add the entries "
-        "to the list in docs/compatibility.md, and delete this test.\n"
+        "enforce both now: remove the AnnouncedGap wrappers and add the "
+        "entries to the list in docs/compatibility.md, raise ConfigError "
+        "for the config link, and delete this test.\n"
         f"  * If none did, {ENFORCED_IN} is the release that announces. Move "
         "ENFORCED_IN to the MINOR after it."
     )

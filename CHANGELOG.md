@@ -20,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process may not read has been reported as the same gap all along, and one
   whose presence could not be told is since the fix below. Both are named
   now. No run changes: this is the list catching up with the tool.
-
 - **Announced: a `.env` or an override that is a named pipe becomes a
   coverage gap in 1.10.0.** Compose opens a named pipe where it expects the
   project's `.env`, an included file's own `.env`, or `compose.override.yml`,
@@ -32,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names the file. It changes no exit code in this release. 1.10.0 makes it a
   coverage gap (exit 2), accepted by `--allow-partial-coverage` like any
   other ([#1399](https://github.com/tmatens/compose-lint/issues/1399)).
+- **Announced: a config that is a link leading nowhere becomes an error in
+  1.10.0.** A `.compose-lint.yml` or `.compose-lint.yaml` that is a symbolic
+  link to itself, to a loop, or to a missing target was read as no config:
+  the banner said `config: none`, and none of its suppressions or severities
+  applied, with nothing saying so. It is now a `Warning:` on stderr that
+  names the link, and it changes no exit code in this release. 1.10.0 makes
+  it a config error (exit 2), as a config that is a directory or cannot be
+  opened already is. `--strict-config` makes it one today
+  ([#1399](https://github.com/tmatens/compose-lint/issues/1399)).
 
 ### Fixed
 
