@@ -54,6 +54,14 @@ Closes #
      doesn't" is a fine answer, but say it deliberately rather than by
      leaving this empty. -->
 
+**Does any run that exited 0 or 1 now exit 2?**
+
+<!-- A new coverage gap, a new refusal, a new config error. "No" is the
+     usual answer. If yes, it is announced one release ahead as a warning
+     that changes no exit code (ADR-036, docs/RELEASING.md): say which
+     release carries the warning and which enforces it. No test asks this
+     for a new cause under a condition that is already listed. -->
+
 **Does this fix a security defect?**
 
 <!-- If it breaks one of the properties in docs/SECURITY-EXPECTATIONS.md
