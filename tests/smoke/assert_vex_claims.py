@@ -97,7 +97,14 @@ LIBCRYPTO_X509 = ("CVE-2026-84786",)
 LIBCRYPTO_DGRAM = ("CVE-2026-88822",)
 # Expat: the interpreter links libexpat, but pyexpat is never imported, so no
 # parser is ever created. The xmlwf tool is not in the image.
-EXPAT = ("CVE-2026-117610", "CVE-2026-118370", "CVE-2026-124317", "CVE-2026-134703")
+EXPAT = (
+    "CVE-2026-117610",
+    "CVE-2026-118370",
+    "CVE-2026-124317",
+    "CVE-2026-134703",
+    "CVE-2026-137951",
+    "CVE-2026-137992",
+)
 EXPAT_XMLWF = ("CVE-2026-128241",)
 # Python: the standard-library code named is never loaded or never called.
 PY_GET_DATA = ("CVE-2026-3479",)

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The OpenVEX document covers two more Expat CVEs.** Docker Scout began
+  reporting CVE-2026-137992 and CVE-2026-137951 against the `libexpat` in
+  the distroless base, and Debian has no fixed package. Both are flaws in
+  Expat's XML parser, and both are now marked `not_affected`: the Python
+  interpreter links the library, but compose-lint never imports `pyexpat`,
+  so no parser is created. The Docker smoke checked that inside the 1.9.0
+  image on both platforms, and `tests/smoke/assert_vex_claims.py` now guards
+  the two statements with the other Expat ones. The document carries 56
+  base-image statements. Document version 8.
 - **The CLI reference says how to get color under `docker run`.** The image
   prints plain text unless the container has a terminal. The
   [Color](docs/cli.md#color) section now shows `-t` for a terminal session
