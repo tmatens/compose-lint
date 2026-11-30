@@ -183,8 +183,10 @@ the repository, or into its `.git` directory, which is never read.
   in-file one must name another job, and a cross-file one a service. Compose
   refuses all of these.
 - **A `.env` Compose reads that compose-lint could not**: the project's, or
-  an included file's own, that exists but is not valid UTF-8, is larger than
-  the 256 KiB read cap, or is a symlink out of reach.
+  an included file's own, that exists but may not be read by the user
+  compose-lint runs as, is not valid UTF-8, is larger than the 256 KiB read
+  cap, or is a symlink out of reach. The same holds when whether there is
+  one could not be told.
 - **An `include:` entry's `env_file:` that could not be read**: a path
   written out of the repository (with `..` or as an absolute path, other than
   `/dev/null`), interpolated with no shipped value, a symlink out of reach,
