@@ -50,6 +50,7 @@ from compose_lint._env_quote import remember as remember_env_values
 from compose_lint._safe_read import (
     UnsafeFileError,
     containment_root,
+    exists,
     names_git_dir,
     out_of_reach,
     read_text_bounded,
@@ -268,6 +269,10 @@ def _classify(
         # substituted by the time this runs, so a surviving `$` means the name
         # is unknowable from the files (ADR-026 divergence 1).
         return None, Unread.UNRESOLVED_PATH
+    if "\0" in ref.path:
+        # No file has a NUL in its name, and asking the filesystem about one
+        # raises ValueError where every other failure is an OSError.
+        return None, Unread.ABSENT
     segments = project_relative(ref.path, prefix)
     if segments is None:
         return None, Unread.OUTSIDE_PROJECT
@@ -499,7 +504,9 @@ def _resolve_one(
             continue
         text = texts.get(path)
         if text is None:
-            reason = Unread.ABSENT if not path.exists() else Unread.UNREADABLE
+            # A path that cannot be examined is not known to be absent.
+            present = exists(path, unusable=True)
+            reason = Unread.UNREADABLE if present else Unread.ABSENT
             unread.append(UnreadEnvFile(ref.path, reason, ref.required))
             continue
         parsed = parse_env_file(text, defined=scope, raw=ref.raw)

@@ -42,6 +42,7 @@ from compose_lint._safe_read import (
     OutsideProjectError,
     UnsafeFileError,
     containment_root,
+    is_dir,
     out_of_reach,
     read_text_bounded,
 )
@@ -1507,7 +1508,8 @@ def _read_entry_env_files(
         if target is None:
             _gap(what, why)
             continue
-        if target.is_dir():
+        # Unusable is not a directory; the read below reports it.
+        if is_dir(target, unusable=False):
             _gap(what, "it is a directory", compose_refuses=True)
             continue
         if not budget.spend_file():

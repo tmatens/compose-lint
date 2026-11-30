@@ -11,7 +11,14 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from compose_lint._output import emit
-from compose_lint._safe_read import containment_root, read_text_bounded, resolved
+from compose_lint._safe_read import (
+    UnusablePathError,
+    containment_root,
+    exists,
+    is_symlink,
+    read_text_bounded,
+    resolved,
+)
 from compose_lint._scalar import as_scalar_text
 from compose_lint._yaml_error import describe_yaml_error, guard_scalar_constructors
 from compose_lint.models import Severity
@@ -100,10 +107,13 @@ def config_search_dirs(start: Path | None = None) -> list[Path]:
 
 
 def _present_in(directory: Path) -> list[Path]:
-    """The config file names that exist in ``directory``, in precedence order."""
-    return [
-        directory / name for name in CONFIG_FILENAMES if (directory / name).exists()
-    ]
+    """The config file names that exist in ``directory``, in precedence order.
+
+    Raises :class:`~compose_lint._safe_read.UnusablePathError` when that
+    cannot be told. A config that may be there and was not read is not the
+    same as no config: its suppressions and severities would not apply.
+    """
+    return [directory / name for name in CONFIG_FILENAMES if exists(directory / name)]
 
 
 def discover_config_path(start: Path | None = None) -> Path | None:
@@ -359,14 +369,21 @@ def _read_raw_config(
     """
     if path is not None:
         config_path = Path(path)
-        if not config_path.exists():
+        try:
+            found = exists(config_path)
+        except UnusablePathError as e:
+            raise ConfigError(f"Cannot read config file: {e}") from e
+        if not found:
             raise ConfigError(f"Config file not found: {path}")
     else:
         present = []
-        for directory in config_search_dirs(start):
-            present = _present_in(directory)
-            if present:
-                break
+        try:
+            for directory in config_search_dirs(start):
+                present = _present_in(directory)
+                if present:
+                    break
+        except UnusablePathError as e:
+            raise ConfigError(f"Cannot tell whether there is a config file: {e}") from e
         if not present:
             return None
         if len(present) > 1:
@@ -404,7 +421,7 @@ def _read_raw_config(
         # refused when it leaves.
         if path is None:
             within: Path | None = _containment_root(config_path)
-        elif config_path.is_symlink():
+        elif is_symlink(config_path):
             within = config_path.parent
         else:
             within = None

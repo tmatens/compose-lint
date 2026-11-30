@@ -16,6 +16,7 @@ the failure a message instead of an outage.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from pathlib import Path
@@ -43,6 +44,100 @@ class OutsideProjectError(UnsafeFileError):
     """Raised when a path resolves outside the project it was named from."""
 
 
+class UnusablePathError(OSError):
+    """Raised when a path's status could not be read at all.
+
+    Not a missing path: that is an answer. This is the case with no answer, a
+    directory on the way that may not be searched, a name longer than the
+    filesystem takes, an I/O error. ``reason`` is the condition alone
+    (``Permission denied``), for a message that already names the path.
+    """
+
+    def __init__(self, path: str | os.PathLike[str], reason: str) -> None:
+        super().__init__(f"{os.fspath(path)}: {reason}")
+        self.path = os.fspath(path)
+        self.reason = reason
+        # `_write_failure` and its like report `strerror` when there is one.
+        self.strerror = reason
+
+
+# What `pathlib` itself reads as "nothing is there" (`pathlib._ignore_error`),
+# kept so a link loop or a path under a regular file answers here the way it
+# always has, on every Python: the read that follows reports it.
+_ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+_ABSENT_WINERRORS = frozenset({21, 123, 1921})  # not ready, invalid name, loop
+
+
+def status(
+    path: str | os.PathLike[str], *, follow: bool = True
+) -> os.stat_result | None:
+    """``stat`` of ``path``, or ``None`` when nothing is there.
+
+    This is the one place a path's status is asked for. ``Path.is_file()``,
+    ``.exists()`` and ``.is_symlink()`` return ``False`` for a missing path
+    and *raise* for most other failures, and which failures has changed
+    between Python versions. Used as a plain yes or no outside a ``try``, a
+    directory the process may not search or an over-long name ended the run
+    as an internal error with a traceback, at eight call sites. Each caller
+    here either gets an answer or :class:`UnusablePathError`, and has to say
+    what an unusable path means for it (``tests/test_path_status_guard.py``
+    keeps the raw calls out).
+
+    A NUL byte makes ``os.stat`` raise ``ValueError``. No file has such a
+    name, so that is ``None`` too.
+    """
+    try:
+        return os.stat(path, follow_symlinks=follow)
+    except ValueError:
+        return None
+    except OSError as exc:
+        if (
+            exc.errno in _ABSENT_ERRNOS
+            or getattr(exc, "winerror", None) in _ABSENT_WINERRORS
+        ):
+            return None
+        raise UnusablePathError(path, exc.strerror or str(exc)) from exc
+
+
+def _answer(
+    path: Path, test: int | None, *, follow: bool, unusable: bool | None
+) -> bool:
+    try:
+        info = status(path, follow=follow)
+    except UnusablePathError:
+        if unusable is None:
+            raise
+        return unusable
+    if info is None:
+        return False
+    return test is None or stat.S_IFMT(info.st_mode) == test
+
+
+def exists(path: Path, *, unusable: bool | None = None) -> bool:
+    """Whether something is at ``path``, links followed.
+
+    ``unusable`` is the answer when the status could not be read; left as
+    ``None``, :class:`UnusablePathError` is raised instead. The same holds
+    for :func:`is_file`, :func:`is_dir` and :func:`is_symlink`.
+    """
+    return _answer(path, None, follow=True, unusable=unusable)
+
+
+def is_file(path: Path, *, unusable: bool | None = None) -> bool:
+    """Whether ``path`` is a regular file, links followed."""
+    return _answer(path, stat.S_IFREG, follow=True, unusable=unusable)
+
+
+def is_dir(path: Path, *, unusable: bool | None = None) -> bool:
+    """Whether ``path`` is a directory, links followed."""
+    return _answer(path, stat.S_IFDIR, follow=True, unusable=unusable)
+
+
+def is_symlink(path: Path, *, unusable: bool | None = None) -> bool:
+    """Whether ``path`` is itself a symbolic link."""
+    return _answer(path, stat.S_IFLNK, follow=False, unusable=unusable)
+
+
 def resolved(path: Path) -> Path:
     """``path.resolve()``, with a link loop answered the same on every Python.
 
@@ -53,11 +148,17 @@ def resolved(path: Path) -> Path:
     unresolved, and the open that follows fails with ``ELOOP`` and is
     reported as any other unreadable file. This gives the older versions that
     answer.
+
+    A NUL byte raises ``ValueError``, which is not an ``OSError`` either. It
+    is raised as :class:`UnusablePathError`, which is one, so the handlers
+    that treat an unresolvable path as out of reach see it.
     """
     try:
         return path.resolve()
     except RuntimeError:
         return Path(os.path.realpath(path))
+    except ValueError as exc:
+        raise UnusablePathError(path, "contains a NUL byte") from exc
 
 
 def escapes_project(path: Path, project: Path) -> bool:
@@ -113,8 +214,14 @@ def containment_root(project: Path) -> Path:
     """
     start = Path(os.path.normpath(project.absolute()))
     for candidate in (start, *start.parents):
-        if (candidate / GIT_MARKER).exists():
-            return candidate
+        try:
+            if exists(candidate / GIT_MARKER):
+                return candidate
+        except UnusablePathError:
+            # A parent that may not be searched: whether it is a repository
+            # cannot be told, so the walk stops and nothing above it widens
+            # the root. The narrower answers below still apply.
+            break
     try:
         cwd = Path.cwd()
     except OSError:  # pragma: no cover - the run directory was removed under us
@@ -162,15 +269,19 @@ def inside_git_dir(path: Path, root: Path) -> bool:
     if any(names_git_dir(part) for part in relative.parts):
         return True
     try:
-        marker = (base / GIT_MARKER).stat()
+        marker = status(base / GIT_MARKER)
     except OSError:
+        return False
+    if marker is None:
         return False
     current = base
     for part in relative.parts:
         current = current / part
         try:
-            info = current.stat()
+            info = status(current)
         except OSError:
+            return False
+        if info is None:
             return False
         if (info.st_dev, info.st_ino) == (marker.st_dev, marker.st_ino):
             return True
@@ -242,6 +353,10 @@ def read_text_bounded(
     or a ``--config`` path that is itself a link, pass the directory to
     contain it to.
     """
+    if "\0" in os.fspath(path):
+        # `os.open` raises ValueError for this, which no caller's OSError
+        # handler sees. A document can write one (`include: "a\0b.yml"`).
+        raise UnsafeFileError(f"{path} contains a NUL byte")
     if within is not None and out_of_reach(path, within):
         raise OutsideProjectError(f"{path} {OUT_OF_REACH} (refused rather than read)")
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)

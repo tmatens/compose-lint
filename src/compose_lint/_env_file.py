@@ -101,6 +101,8 @@ from compose_lint._safe_read import (
     OUT_OF_REACH,
     OutsideProjectError,
     UnsafeFileError,
+    UnusablePathError,
+    is_file,
     read_text_bounded,
 )
 from compose_lint.rules._interpolation import _default_of, _matching_brace
@@ -267,8 +269,13 @@ def env_read_failure(directory: Path, *, within: Path | None = None) -> str | No
     the reason, for the note and ``warnings[]`` entry that say so.
     """
     path = directory / ENV_FILENAME
-    if not path.is_file():
-        return None
+    try:
+        if not is_file(path):
+            return None
+    except UnusablePathError as exc:
+        # Whether there is a `.env` could not be told, which is the same gap:
+        # Compose may read values this run never saw.
+        return f"it could not be examined ({exc.reason})"
     try:
         read_text_bounded(path, max_bytes=MAX_ENV_BYTES, within=within or directory)
     except OutsideProjectError:
