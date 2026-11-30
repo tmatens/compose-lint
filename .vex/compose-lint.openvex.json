@@ -3,8 +3,8 @@
   "@id": "https://github.com/tmatens/compose-lint/.vex/compose-lint.openvex.json",
   "author": "Todd Matens <tmatens@gmail.com>",
   "role": "Project Maintainer",
-  "timestamp": "2026-11-24T00:00:00Z",
-  "version": 7,
+  "timestamp": "2026-11-30T00:00:00Z",
+  "version": 8,
   "tooling": "hand-authored",
   "statements": [
     {
@@ -994,6 +994,40 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The flaw is in the UTF-16 conversion functions in xmltok.c, in XML_UNICODE builds, reached while parsing UTF-16 input. The Python interpreter links libexpat, so the library is mapped, but its only caller is the pyexpat module, which compose-lint never imports: it parses YAML, not XML, so no Expat parser is ever created. Checked by running compose-lint's lint, fix, explain and output-format paths inside the 1.8.1 image on linux/amd64 and reading the modules it loaded and the files mapped into the process, and against the image filesystem on linux/amd64 and linux/arm64, exported without running it. The base image and source of every release since 0.3.6 were checked statically for the same facts, and the project's Docker smoke tests re-check them inside each image it builds. This describes compose-lint as shipped; running the image with a different entrypoint is outside the statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137951",
+        "description": "libexpat out-of-bounds read storing an entity value (XML_GE=0 with XML_UNICODE builds)"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/compose-lint?repository_url=index.docker.io/composelint/compose-lint"
+        },
+        {
+          "@id": "pkg:docker/composelint/compose-lint"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in storeSelfEntityValue() in lib/xmlparse.c, in builds with XML_GE=0 and XML_UNICODE, reached while parsing a document whose DOCTYPE declares a general entity. The Python interpreter links libexpat, so the library is mapped, but its only caller is the pyexpat module, which compose-lint never imports: it parses YAML, not XML, so no Expat parser is ever created. Checked inside the 1.9.0 image on linux/amd64 and linux/arm64 by the project's Docker smoke test, which runs compose-lint's lint, fix, explain and output-format paths and then reads the modules it loaded and the files mapped into the process. The same test re-checks this inside each image the project builds. This describes compose-lint as shipped; running the image with a different entrypoint is outside the statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137992",
+        "description": "libexpat quadratic CPU use from repeated ATTLIST declarations"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/compose-lint?repository_url=index.docker.io/composelint/compose-lint"
+        },
+        {
+          "@id": "pkg:docker/composelint/compose-lint"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in defineAttribute() in lib/xmlparse.c, which keeps duplicate attribute declarations that storeAtts() then walks, reached while parsing a document with repeated ATTLIST declarations in its internal DTD subset. The Python interpreter links libexpat, so the library is mapped, but its only caller is the pyexpat module, which compose-lint never imports: it parses YAML, not XML, so no Expat parser is ever created. Checked inside the 1.9.0 image on linux/amd64 and linux/arm64 by the project's Docker smoke test, which runs compose-lint's lint, fix, explain and output-format paths and then reads the modules it loaded and the files mapped into the process. The same test re-checks this inside each image the project builds. This describes compose-lint as shipped; running the image with a different entrypoint is outside the statement."
     },
     {
       "vulnerability": {
