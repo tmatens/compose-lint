@@ -93,9 +93,9 @@ jobs:
       # --require-hashes, but pip spent ~80 s of the Windows leg installing
       # ~120 packages with a warm cache. The version matches ci.yml's
       # lockfiles job (Renovate moves both).
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: requirements-dev.lock
       - name: Install pinned dev env
@@ -154,9 +154,9 @@ jobs:
       # --require-hashes, but pip spent ~80 s of the Windows leg installing
       # ~120 packages with a warm cache. The version matches ci.yml's
       # lockfiles job (Renovate moves both).
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: requirements-dev.lock
       - name: Install pinned dev env
