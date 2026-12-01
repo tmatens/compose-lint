@@ -75,7 +75,7 @@ rules:
   docker run --rm -v "$(pwd):/src:ro" composelint/compose-lint init docker-compose.yml -o - > .compose-lint.yml
   ```
 - Status goes to stderr; `init` takes a single `FILE`, or one project named with `-f`, in which case the config is written beside the first file.
-- **With no file named, `init` uses the Compose file in the current directory**, found the way `check` finds it, and says which file it used. If the directory holds two or more of the standard names it stops (exit 2) and asks for one by name, because `check` grades each of them and a config written from one would leave the other reported. It does not search parent directories.
+- **With no file named, `init` uses the Compose file in the current directory**, found the way `check` finds it, and says which file it used. If it finds more than one project, which is two or more of the standard names with no `COMPOSE_FILE` in the `.env` choosing between them, it stops (exit 2) and asks for one by name, because `check` grades each of them and a config written from one would leave the other reported. It also stops when a `COMPOSE_FILE` list starts with a file in another directory: the config goes beside the first file, and with no file named `init` writes only into the directory it was run in. It does not search parent directories.
 
 The generated file is a starting point. Replace each `TODO` reason with a real justification (`enabled: false` plus a `reason` is the right shape if a rule is universally inapplicable), or delete entries you intend to fix.
 

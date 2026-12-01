@@ -18,7 +18,7 @@ import re
 
 import yaml
 
-from compose_lint._output import sanitize
+from compose_lint._output import defuse_json, sanitize
 from compose_lint.models import Finding, Severity
 
 _PLACEHOLDER_REASON = "TODO: justify or fix"
@@ -90,21 +90,60 @@ def _scalar(value: str) -> str:
         return value
     # `default_style='"'` forces the double-quoted form, which is what this
     # emitter wants and which yields a single line with no document markers.
-    rendered = _double_quoted(value, allow_unicode=True)
-    if sanitize(rendered) != rendered:
-        # The emitter escapes control characters and leaves the rest of
-        # Unicode as it is, which includes the characters that reorder or hide
-        # text (U+202E and the like). The config is also printed, by
-        # `init -o -`, so a name carrying one is written with every non-ASCII
-        # character escaped. It reloads as the same string.
-        rendered = _double_quoted(value, allow_unicode=False)
-    return rendered
+    return _printable(
+        yaml.safe_dump(
+            value, default_style='"', width=10**9, allow_unicode=True
+        ).rstrip("\n")
+    )
 
 
-def _double_quoted(value: str, *, allow_unicode: bool) -> str:
-    return yaml.safe_dump(
-        value, default_style='"', width=10**9, allow_unicode=allow_unicode
-    ).rstrip("\n")
+def _printable(quoted: str) -> str:
+    """A double-quoted scalar with nothing in it a terminal or CI log acts on.
+
+    The config is printed, by ``init -o -``, so a name in it is text from the
+    Compose file on stdout, and gets what every other stdout surface gets.
+    The emitter already escapes control characters. It leaves two things:
+
+    - the characters that reorder or hide text (U+202E and the like), which
+      are written here as the YAML escape for that one character. Escaping
+      every non-ASCII character instead made a long name several times
+      longer, and past YAML's limit for a key written on one line;
+    - a CI log command opener, ``##[`` or ``##vso[``, which is printable
+      text to YAML. Its bracket is written as an escape, as
+      :func:`compose_lint._output.defuse_json` does for JSON. A command that
+      has to start its line (``::error::``) cannot occur: every key is
+      indented and, unless it is a plain identifier, quoted.
+
+    Both reload as the same string.
+    """
+    return defuse_json(
+        "".join(
+            _yaml_escape(char) if sanitize(char) != char else char for char in quoted
+        )
+    )
+
+
+def _yaml_escape(char: str) -> str:
+    code = ord(char)
+    if code <= 0xFF:
+        return f"\\x{code:02X}"
+    if code <= 0xFFFF:
+        return f"\\u{code:04X}"
+    return f"\\U{code:08X}"
+
+
+# PyYAML reads a mapping key written on one line only up to 1,024 characters.
+# Past that the key is written in the explicit ``? key`` form, which has no
+# limit. Compose puts no bound on a service name, and a config that `check`
+# then refuses is the failure this module exists to prevent.
+_SIMPLE_KEY_LIMIT = 1000
+
+
+def _entry(indent: str, key: str, value: str) -> list[str]:
+    """The line or lines for ``key: value`` at ``indent``."""
+    if len(key) > _SIMPLE_KEY_LIMIT:
+        return [f"{indent}? {key}", f"{indent}: {value}"]
+    return [f"{indent}{key}: {value}"]
 
 
 def _rule_names() -> dict[str, str]:
@@ -163,6 +202,8 @@ def render_config(findings: list[Finding]) -> str:
         lines.append(f"  {_scalar(rule_id)}:  # {label}")
         lines.append("    exclude_services:")
         for service in sorted(by_rule[rule_id]):
-            lines.append(f"      {_scalar(service)}: {_scalar(_PLACEHOLDER_REASON)}")
+            lines.extend(
+                _entry("      ", _scalar(service), _scalar(_PLACEHOLDER_REASON))
+            )
 
     return "\n".join(lines) + "\n"

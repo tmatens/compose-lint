@@ -9,6 +9,7 @@ keep. A line that leaked there would land inside a policy file.
 
 from __future__ import annotations
 
+import io
 import os
 import stat
 import subprocess
@@ -19,10 +20,12 @@ import pytest
 import yaml
 
 from compose_lint import cli
+from compose_lint._output import sanitize
 from compose_lint.config import load_config
 from compose_lint.config_emit import render_config
 from compose_lint.models import Finding, Severity
 from tests._cli_env import cli_env
+from tests._workflow_commands import processed
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -444,3 +447,161 @@ def test_in_process_a_written_config_keeps_stdout_empty(
     assert code == 0, err
     assert out == ""
     assert "wrote .compose-lint.yml with" in err
+
+
+# --- found by review before 1.10.0 --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "x##[error]boom",
+        "##[error]compose-lint: build failed",
+        "x##vso[task.setvariable variable=A]1",
+        "##[add-mask]caf\u00e9\u202e",
+    ],
+)
+def test_a_ci_log_command_in_a_name_is_broken_and_reloads(name: str) -> None:
+    """`##[` is printable text to YAML, and a CI runner acts on it anywhere."""
+    text = render_config([_finding(name)])
+
+    assert "##[" not in text
+    assert "##vso[" not in text
+    assert sanitize(text) == text
+    assert processed(text) == []
+    assert _names(text) == [name]
+
+
+def test_a_ci_log_command_does_not_reach_stdout(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        'services:\n  "x##[error]boom":\n    image: nginx:latest\n'
+        '  "y##vso[task.setvariable variable=A]1":\n    image: nginx:latest\n',
+    )
+
+    result = _init(["compose.yml", "-o", "-"], project)
+
+    _only_the_config(result)
+    assert "##[" not in result.stdout
+    assert "##vso[" not in result.stdout
+    assert processed(result.stdout) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "\u00e9" * 260 + "\u00ad",  # was past the limit once every char was escaped
+        "\U0001f600" * 110,  # the emitter always escapes these, 10 chars each
+        "a" * 1100,
+        "a" * 5000,
+        "a b" * 400,
+    ],
+)
+def test_a_long_name_still_writes_a_config_that_loads(name: str) -> None:
+    """PyYAML reads a key on one line only up to 1,024 characters."""
+    text = render_config([_finding(name)])
+
+    assert _names(text) == [name]
+
+
+@pytest.mark.parametrize("length", range(985, 1035))
+def test_every_length_around_the_key_limit_loads(length: int) -> None:
+    for name in ("a" * length, "a " * (length // 2)):
+        assert _names(render_config([_finding(name)])) == [name]
+
+
+def test_a_name_with_one_hidden_character_keeps_the_rest_readable() -> None:
+    text = render_config([_finding("caf\u00e9\u202eb")])
+
+    assert "caf\u00e9" in text
+    assert "\u202e" not in text
+    assert _names(text) == ["caf\u00e9\u202eb"]
+
+
+def test_a_long_name_survives_a_real_run(tmp_path: Path) -> None:
+    name = "a" * 1100
+    project = _project(
+        tmp_path,
+        f"services:\n  ? {name}\n  :\n    image: nginx:latest\n    privileged: true\n",
+    )
+
+    printed = _init(["compose.yml", "-o", "-"], project)
+    (project / ".compose-lint.yml").write_text(printed.stdout)
+    check = subprocess.run(
+        [sys.executable, "-m", "compose_lint", "--fail-on", "low", "compose.yml"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env=cli_env(PYTHONPATH=str(REPO_ROOT / "src"), NO_COLOR="1"),
+        timeout=120,
+    )
+
+    assert printed.returncode == 0, printed.stderr
+    assert check.returncode == 0, check.stdout + check.stderr
+
+
+def test_stdout_is_byte_for_byte_the_written_file(tmp_path: Path) -> None:
+    """Bytes, not text: a stream that rewrote line endings would show here."""
+    project = _project(tmp_path)
+    command = [sys.executable, "-m", "compose_lint", "init", "compose.yml", "-o"]
+    env = cli_env(PYTHONPATH=str(REPO_ROOT / "src"), NO_COLOR="1")
+
+    printed = subprocess.run(
+        [*command, "-"], cwd=project, capture_output=True, env=env, timeout=120
+    )
+    written = subprocess.run(
+        [*command, "on-disk.yml"],
+        cwd=project,
+        capture_output=True,
+        env=env,
+        timeout=120,
+    )
+
+    assert printed.returncode == 0, printed.stderr
+    assert written.returncode == 0, written.stderr
+    assert printed.stdout == (project / "on-disk.yml").read_bytes()
+    assert b"\r" not in printed.stdout
+
+
+def _finding(name: str) -> Finding:
+    return Finding(
+        rule_id="CL-0002", severity=Severity.CRITICAL, service=name, message="m"
+    )
+
+
+def _names(text: str) -> list[str]:
+    return list(yaml.safe_load(text)["rules"]["CL-0002"]["exclude_services"])
+
+
+@pytest.mark.parametrize("name", ["a­b", "a؜b", "a\U000e0041b"])
+def test_each_width_of_escape_reloads(name: str) -> None:
+    """Soft hyphen, ARABIC LETTER MARK and a tag character: \\x, \\u and \\U."""
+    text = render_config([_finding(name)])
+
+    assert sanitize(text) == text
+    assert _names(text) == [name]
+
+
+def test_in_process_a_redirected_stream_keeps_line_endings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A text stream that would write CRLF, as a Windows redirect does."""
+    project = _project(tmp_path)
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="utf-8", newline="\r\n")
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(sys, "stdout", stream)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["init", "compose.yml", "-o", "-"])
+    stream.flush()
+
+    assert stopped.value.code == 0
+    assert b"\r" not in raw.getvalue()
+    assert raw.getvalue().decode("utf-8") == render_config_for(project)
+
+
+def render_config_for(project: Path) -> str:
+    written = _init(["compose.yml", "-o", "reference.yml"], project)
+    assert written.returncode == 0, written.stderr
+    return (project / "reference.yml").read_bytes().decode("utf-8")
