@@ -227,7 +227,7 @@ def test_no_findings_prints_nothing_and_exits_0(tmp_path: Path) -> None:
         ("invalid yaml", "services: [unclosed\n", ["compose.yml"]),
         ("not a mapping", "- a\n- b\n", ["compose.yml"]),
         ("missing file", None, ["absent.yml"]),
-        ("no file named", _INSECURE, []),
+        ("no file named and none found", None, []),
         ("file and -f together", _INSECURE, ["compose.yml", "-f", "compose.yml"]),
     ],
 )

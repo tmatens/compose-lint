@@ -348,6 +348,7 @@ included — into a `.compose-lint.yml` baseline, so the gate can go in today an
 you triage afterwards:
 
 ```bash
+compose-lint init                             # the Compose file in this directory
 compose-lint init docker-compose.yml          # writes ./.compose-lint.yml
 compose-lint init docker-compose.yml -o ci.yml # write somewhere else
 compose-lint init docker-compose.yml --force   # overwrite an existing config

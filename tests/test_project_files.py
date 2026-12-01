@@ -605,10 +605,14 @@ class TestInit:
         assert result.returncode == 0, result.stderr
         assert (project / "proj" / ".compose-lint.yml").is_file()
 
-    def test_neither_a_file_nor_f_is_a_usage_error(self, project: Path) -> None:
+    def test_neither_a_file_nor_f_finds_the_project(self, project: Path) -> None:
+        """Was a usage error until `init` learned to look where `check` looks.
+
+        tests/test_init_discovery.py covers what it finds and when it stops.
+        """
         result = run_cli("init", cwd=project)
-        assert result.returncode == 2
-        assert "init needs a Compose file" in result.stderr
+        assert result.returncode == 0, result.stderr
+        assert "init uses compose.yaml" in result.stderr
 
     def test_both_a_file_and_f_is_a_usage_error(self, project: Path) -> None:
         result = run_cli("init", "compose.yaml", "-f", "svc/a.yaml", cwd=project)

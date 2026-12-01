@@ -658,7 +658,8 @@ def _add_init_subparser(
         help="generate a starter .compose-lint.yml from a file's findings",
         description=(
             "Generate a starter .compose-lint.yml from the findings in a single "
-            "Compose file, graded the way check grades it: merged with the "
+            "Compose file, the one in the current directory when none is "
+            "named, graded the way check grades it: merged with the "
             "'compose.override.yml' beside it and with its env files read, so "
             "the suppressions it writes are the findings check will report. "
             "Every finding becomes a per-service exclude_services entry with a "
@@ -672,7 +673,10 @@ def _add_init_subparser(
         nargs="?",
         default=None,
         metavar="FILE",
-        help="Docker Compose file to analyze (or name a project with -f)",
+        help=(
+            "Docker Compose file to analyze (or name a project with -f). "
+            "With neither, the one Compose file in the current directory"
+        ),
     )
     _add_document_selection_flags(init)
     init.add_argument(
@@ -2394,6 +2398,31 @@ def _print_init_config(named: str, findings: list[Finding]) -> NoReturn:
     sys.exit(0)
 
 
+def _init_discovered(args: argparse.Namespace, selection: Selection) -> str:
+    """The one project ``init`` found when no file was named, or exit 2.
+
+    ``init`` with no ``FILE`` and no ``-f`` looks where ``check`` looks: the
+    working directory, for the four standard names, or for the list a
+    ``COMPOSE_FILE`` there selects (ADR-011 amendment). It writes one config,
+    so it takes one project. Compose would pick one of two standard-named
+    files and ``check`` grades both, so a config written from either leaves
+    ``check`` reporting the other; the user is told to name the file.
+    """
+    if not selection.groups:
+        _exit_2_with_envelope(args, _nothing_to_lint(selection), gaps=selection.gaps)
+    if len(selection.groups) > 1:
+        found = ", ".join(group.primary for group in selection.groups)
+        emit(
+            f"Error: init found more than one Compose file here: {found}. "
+            "It writes one config for one project, so name the file: pass "
+            "FILE, or -f for each file of one project"
+        )
+        sys.exit(2)
+    (group,) = selection.groups
+    emit(f"note: no file was named, so init uses {group.primary}, found here")
+    return group.primary
+
+
 def _run_init(args: argparse.Namespace) -> NoReturn:
     """Run the `init` operation (ADR-011).
 
@@ -2415,12 +2444,13 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
     # A named file is never dropped (ADR-026 §4), so the plan has exactly one
     # group; its primary may differ from FILE when COMPOSE_FILE orders the
     # project differently, in which case the note above says so.
-    if args.file is None and not args.project_files:
-        emit("Error: init needs a Compose file: pass FILE, or -f for each file")
-        sys.exit(2)
     selection = _plan(args, [args.file] if args.file is not None else [])
-    # What the user named, for messages about it: FILE, or the first -f file.
-    named = args.file if args.file is not None else args.project_files[0]
+    if args.file is None and not args.project_files:
+        named = _init_discovered(args, selection)
+    else:
+        # What the user named, for messages about it: FILE, or the first -f
+        # file.
+        named = args.file if args.file is not None else args.project_files[0]
     if not selection.groups:
         # FILE was refused (a link leaving its own directory), so there is
         # nothing to baseline; say why, and exit as `check` would.

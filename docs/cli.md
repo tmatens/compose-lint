@@ -10,7 +10,7 @@ The authoritative help is `compose-lint --help` (and `fix --help` /
 ```
 compose-lint [check] [OPTIONS] [FILE ...]   Lint files (default; bare invocation works)
 compose-lint fix [OPTIONS] [FILE ...]       Auto-remediate auto-fixable findings
-compose-lint init [OPTIONS] FILE            Generate a starter .compose-lint.yml
+compose-lint init [OPTIONS] [FILE]          Generate a starter .compose-lint.yml
 compose-lint [check|fix|init] -f FILE [-f FILE ...]
                                             Treat the files as one project
 compose-lint --version                      Show version and exit (top level only)
@@ -93,6 +93,14 @@ findings prints nothing and exits 0, so a redirect leaves an empty file,
 which `check` reads as no config. A
 file that is really named `-` is `-o ./-`.
 
+With no `FILE` and no `-f`, `init` looks where `check` looks: the current
+directory, for `compose.yml`, `compose.yaml`, `docker-compose.yml` or
+`docker-compose.yaml`, or for the list a `COMPOSE_FILE` in the `.env` there
+selects. It uses the one project it finds and says which file that is. When
+two or more of those names are present it exits 2 and asks for the file by
+name: `check` grades each of them, and `init` writes one config for one
+project. Parent directories are not searched.
+
 `-f a.yaml -f b.yaml` names the files of one project, the way
 `docker compose -f` does. They are merged in that order and linted as the one
 configuration Compose runs. Without `-f`, each `FILE` is a project of its own.
@@ -153,7 +161,7 @@ not the failure.
 |---|---|---|---|
 | **0** | No finding at or above `--fail-on`. | The diff was printed, or the fixes were written, or there was nothing to fix. Findings left to fix by hand, and coverage gaps it reported, do not change this. | The config was written, or printed with `-o -`, or there were no findings to write one from. |
 | **1** | A finding at or above `--fail-on`. | Never. | Never. |
-| **2** | compose-lint could not run, or could not see the whole stack: bad arguments; a file missing, not valid Compose, or over a [size limit](what-a-run-reads.md#size-limits); a crashed rule; a config error, or a config warning under `--strict-config`; a [coverage gap](compatibility.md#coverage-gaps-are-not-findings) not accepted with `--allow-partial-coverage`; or an `--output` path that was refused or could not be written. | Bad arguments; a file missing or not valid Compose; a crashed rule or fixer; the 20,000-findings limit; a computed fix that fails the re-parse or verify check; a refused write (read-only file, symlink, hard link, unwritable directory); a config error. Nothing is written to that file, and the rest of the batch still runs. | Bad arguments; the file missing or not valid Compose; a crashed rule; the 20,000-findings limit; an existing config without `--force`; a failed write. |
+| **2** | compose-lint could not run, or could not see the whole stack: bad arguments; a file missing, not valid Compose, or over a [size limit](what-a-run-reads.md#size-limits); a crashed rule; a config error, or a config warning under `--strict-config`; a [coverage gap](compatibility.md#coverage-gaps-are-not-findings) not accepted with `--allow-partial-coverage`; or an `--output` path that was refused or could not be written. | Bad arguments; a file missing or not valid Compose; a crashed rule or fixer; the 20,000-findings limit; a computed fix that fails the re-parse or verify check; a refused write (read-only file, symlink, hard link, unwritable directory); a config error. Nothing is written to that file, and the rest of the batch still runs. | Bad arguments; the file missing or not valid Compose; no file named and none, or more than one, found in the current directory; a crashed rule; the 20,000-findings limit; an existing config without `--force`; a failed write. |
 
 ## Color
 
