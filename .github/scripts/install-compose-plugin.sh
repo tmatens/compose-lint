@@ -32,9 +32,17 @@ base="https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}"
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 
-curl --fail --silent --show-error --location -o "${workdir}/${asset}" "${base}/${asset}"
-curl --fail --silent --show-error --location \
-  -o "${workdir}/${asset}.sha256" "${base}/${asset}.sha256"
+# Retried, because a release download fails now and then for no reason of
+# ours, and four required jobs run this: one failed request left a pull
+# request unmergeable until someone re-ran the job. `--retry-all-errors`
+# because the status seen was not one curl counts as temporary. A wrong or
+# partial file cannot get through a retry; the checksum below decides that.
+fetch() {
+  curl --fail --silent --show-error --location \
+    --retry 5 --retry-all-errors -o "$1" "$2"
+}
+fetch "${workdir}/${asset}" "${base}/${asset}"
+fetch "${workdir}/${asset}.sha256" "${base}/${asset}.sha256"
 
 # A GitHub release asset has no digest to pin the way an image or an action
 # does, so the release's own published checksum is what there is to verify

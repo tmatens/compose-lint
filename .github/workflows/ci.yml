@@ -1339,8 +1339,11 @@ jobs:
           set -euo pipefail
           base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
           asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL -o "${asset}" "${base}/${asset}"
-          curl -fsSL -o checksums.txt "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          # Retried like install-compose-plugin.sh: the checksum below is
+          # what decides whether the file is right.
+          curl -fsSL --retry 5 --retry-all-errors -o "${asset}" "${base}/${asset}"
+          curl -fsSL --retry 5 --retry-all-errors -o checksums.txt \
+            "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
           # The release's published checksum, not a literal copied into this
           # file: a literal cannot move with the version, which is why the
           # old one was never bumped. Same trade as install-compose-plugin.sh
@@ -1421,8 +1424,11 @@ jobs:
           set -euo pipefail
           base="https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}"
           asset="hadolint-linux-x86_64"
-          curl -fsSL -o hadolint "${base}/${asset}"
-          curl -fsSL -o checksums.sha256 "${base}/checksums.sha256"
+          # Retried like install-compose-plugin.sh: the checksum below is
+          # what decides whether the file is right.
+          curl -fsSL --retry 5 --retry-all-errors -o hadolint "${base}/${asset}"
+          curl -fsSL --retry 5 --retry-all-errors -o checksums.sha256 \
+            "${base}/checksums.sha256"
           # The checksums file lists the asset in binary mode (`*name`);
           # rename the entry to the file on disk and let sha256sum check it.
           grep "${asset}$" checksums.sha256 | sed "s/${asset}$/hadolint/" | sha256sum --check --strict -
