@@ -62,7 +62,7 @@ lint = [
     # Workflow auditor beside actionlint in ci.yml's `actionlint` job:
     # template injection, cache poisoning, dangerous triggers, kept
     # credentials, unpinned uses. Config in .github/zizmor.yml.
-    "zizmor==1.32.0",
+    "zizmor==1.33.1",
 ]
 security = [
     "bandit==1.9.4",
@@ -85,7 +85,7 @@ publish = [
     # version sigstore/gh-action-sigstore-python bundles (4.5.0 as of
     # the action's v3.5.0); both move through Renovate on their own, and
     # the canary is where a signer/verifier mismatch would surface.
-    "sigstore==4.5.1",
+    "sigstore==4.6.0",
 ]
 # Minimal build-tool set for the Dockerfile build stage. Kept narrow so
 # the generated requirements-build.lock hash-pins only what's needed to
@@ -131,7 +131,7 @@ dev = [
     # scripts/preflight.sh): about 5.5 min serial, about 1 min on a 4-core
     # runner. pytest-cov combines the workers' coverage data itself.
     "pytest-xdist==3.8.0",
-    "types-pyyaml==6.0.12.20261113",
+    "types-pyyaml==6.0.12.20261122",
 ]
 
 [project.scripts]
