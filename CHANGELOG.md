@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The CLI reference says how to run the Docker image when it has to write,
+  or read above the project.** `fix --apply`, `init` and `check --output`
+  stop with `Permission denied` under the README's `docker run` form, because
+  the image runs as UID 65532 and the mounted directory belongs to you. A
+  project whose `extends:` or `include:` names `../shared/...` stops because
+  only its own directory was mounted. Both exit 2 with a message, and neither
+  was documented. The new
+  [Running from the Docker image](docs/cli.md#running-from-the-docker-image)
+  section gives the `--user` form for writes and the repository-root mount
+  with `-w` for the second case. The Docker Hub overview links to it.
+
 ## [1.9.1] - 2026-11-30
 
 ### Changed
