@@ -510,7 +510,8 @@ def _add_check_subparser(
         default=None,
         help=(
             "write the report to PATH instead of stdout, as one complete "
-            "file. A missing parent directory is created. Refused (exit 2): "
+            "file ('-' is stdout, the same as leaving this out). A missing "
+            "parent directory is created. Refused (exit 2): "
             "a PATH inside the repository that holds the working directory "
             "whose directory is a symbolic link leading out of it or into "
             ".git, and a PATH that is itself a symbolic link, a directory or "
@@ -1341,7 +1342,9 @@ def _run_check(args: argparse.Namespace) -> NoReturn:
     SARIF log where the Compose file was. A path that is one of the Compose
     or config files the run read is refused, as ``init -o`` refuses it.
     """
-    if args.output is None:
+    if args.output is None or args.output == _STDOUT:
+        # `-o -` is stdout, as it is for `init`: the run prints as it does
+        # with no `--output` at all, and no file is involved.
         _check(args)
     if args.explain is not None:
         emit("Error: --explain cannot be combined with --output")
@@ -2364,8 +2367,9 @@ def _note_config_shadowed(out_path: Path, primary: str) -> None:
         )
 
 
-# `init -o -`: the config goes to stdout and no file is written (ADR-011
-# amendment). A file that is really named `-` is reached as `./-`.
+# `-o -` is stdout, for `init` (the config, and no file is written: ADR-011
+# amendment) and for `check` (the report, as with no `--output`). A file
+# that is really named `-` is reached as `./-`.
 _STDOUT = "-"
 
 

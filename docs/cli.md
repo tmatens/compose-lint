@@ -18,7 +18,8 @@ compose-lint --version                      Show version and exit (top level onl
 check options:
   --format {text,json,sarif}   Output format (default: text)
   -o, --output PATH            Write the report to PATH instead of stdout, as one
-                               complete file (see "Writing the report to a file")
+                               complete file (see "Writing the report to a file").
+                               `-` is stdout
   --fail-on {low,medium,high,critical}
                                Minimum severity to trigger exit 1 (default: high)
   -v, --verbose                Repeat the fix block and reference on every finding (text mode)
@@ -88,8 +89,8 @@ disagree.
 carries the config and nothing else: every note, warning and error, and the
 status line, stay on stderr, so `init FILE -o - > PATH` leaves the file
 `init FILE -o PATH` writes, byte for byte. (`--help` still prints the help
-there, as it does for every command.) `check --output -` is not the same
-thing: it writes a file named `-`. With nothing written, the refusal to replace an
+there, as it does for every command.) `-` means stdout for `check --output`
+as well. With nothing written, the refusal to replace an
 existing config does not apply and `--force` is ignored. A file with no
 findings prints nothing and exits 0, so a redirect leaves an empty file,
 which `check` reads as no config. A
@@ -125,6 +126,10 @@ in any `--format`, to `PATH` instead. Stderr and the exit code are the same as
 without it. The file is written whole and swapped into place, so a reader sees
 the previous file or the complete new one, and a run that fails before it has a
 report leaves the previous file alone.
+
+`--output -` is stdout: the run behaves as it does with no `--output`, and no
+file is written. It is there so a script that always passes `--output` can
+name stdout. A file that is really named `-` is `--output ./-`.
 
 It is meant for CI, where the path is fixed by the pipeline and the checkout
 around it may be a pull request's, so it does not trust what is already there:

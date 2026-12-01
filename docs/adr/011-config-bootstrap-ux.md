@@ -202,6 +202,10 @@ read-only use of the image needs neither.
    script that always passes it keeps working.
 4. **No findings prints nothing** and exits 0, as it writes nothing on disk.
 5. **`-o -` no longer names a file called `-`.** `-o ./-` does.
+   `check --output -` follows, so the two subcommands agree: it prints the
+   report as `check` does with no `--output`, where it used to write a file
+   named `-`. That adds no way of printing anything; stdout is where `check`
+   already sends this report.
 
 What Option A's pros said stdout cannot offer is still true: a redirect
 empties an existing config before `init` starts, and nothing here can refuse

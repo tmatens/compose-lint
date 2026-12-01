@@ -51,8 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Running from the Docker image](docs/cli.md#running-from-the-docker-image)
   section gives the `--user` form for writes and the repository-root mount
   with `-w` for the second case. The Docker Hub overview links to it.
-- **`init -o -` no longer writes a file named `-`.** It did before this
-  release. Name that file as `-o ./-`.
+- **`-o -` is stdout, for `init` and for `check`, and no longer a file named
+  `-`.** Both wrote that file before this release. `init -o -` prints the
+  config, as above. `check --output -` prints the report, the same as leaving
+  `--output` out, so the two subcommands agree on what `-` means. Name the
+  file as `-o ./-`.
 - **`init` escapes what a terminal or a CI log would act on in a service
   name.** The config can now be printed, so a name in it gets what the other
   stdout surfaces get. A character that reorders or hides text, U+202E for
