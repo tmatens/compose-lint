@@ -213,3 +213,43 @@ control characters and left the rest of Unicode as it was. Now that the config
 can be printed to a terminal, a name carrying a character that reorders or
 hides text is written with its non-ASCII characters escaped. It reloads as the
 same name.
+
+**Amendment (2026-11-30) — `init` with no file named finds the project:**
+
+The implementation note scoped `init` to a positional `FILE` with "no
+multi-file or directory discovery (unlike `check`/`fix`)", and recorded no
+reason beyond matching this ADR's `init <file>` wording.
+[ADR-044](044-name-a-project-with-f.md) made `FILE` optional when `-f` is
+given and kept "neither" a usage error. A user asked why `init` needs the
+file named when `check` does not
+([#1418](https://github.com/tmatens/compose-lint/issues/1418)).
+
+`init` with no `FILE` and no `-f` now plans the way `check` with no argument
+plans: the working directory, for the four standard names, or for the list a
+`COMPOSE_FILE` in the `.env` there selects.
+
+1. **One project found: it is used**, and a note on stderr names the file.
+2. **Two or more: exit 2**, naming them, with the instruction to pass `FILE`
+   or `-f`. Nothing is written.
+3. **None: the error `check` gives.**
+4. **Parent directories are not searched**, as for `check`.
+
+Compose 5.8.1 does it differently, and the difference is deliberate. With two
+standard-named files in a directory it warns and uses one (`compose.yaml`
+when the other is `compose.yml` or `docker-compose.yml`), and with none it
+uses a file from a parent directory. `check` grades every standard-named file
+it finds, so it never grades less than Compose would deploy, and it looks only
+in the working directory, so it never grades a file the user did not point it
+at. Both stay as they are.
+
+That is why two files are an error here and not Compose's pick. A baseline
+exists so that `check` passes on it. A config written from the file Compose
+would pick leaves `check` reporting the other, which is the mismatch the
+2026-09-24 amendment above removed. One config covering both was considered
+and not taken: suppressions are keyed by service name, so a service with the
+same name in both files would share them without the config showing it
+([#1419](https://github.com/tmatens/compose-lint/issues/1419) records a way to
+scope a suppression to a project).
+
+The single-project scope, the per-service encoding and the write contract are
+unchanged.

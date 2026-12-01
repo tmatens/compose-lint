@@ -44,6 +44,7 @@ The asymmetry is intentional. pre-commit hands the hook a filename-filtered list
 Rather than hand-author the file from this page, run `compose-lint init` to turn a stack's current findings into a `.compose-lint.yml` you then triage:
 
 ```bash
+compose-lint init                             # the Compose file in this directory
 compose-lint init docker-compose.yml          # writes ./.compose-lint.yml
 compose-lint init docker-compose.yml -o ci.yml # write somewhere else
 compose-lint init docker-compose.yml --force   # overwrite an existing config
@@ -73,7 +74,8 @@ rules:
   ```bash
   docker run --rm -v "$(pwd):/src:ro" composelint/compose-lint init docker-compose.yml -o - > .compose-lint.yml
   ```
-- Status goes to stderr; `init` takes a single `FILE` (no directory discovery), or one project named with `-f`, in which case the config is written beside the first file.
+- Status goes to stderr; `init` takes a single `FILE`, or one project named with `-f`, in which case the config is written beside the first file.
+- **With no file named, `init` uses the Compose file in the current directory**, found the way `check` finds it, and says which file it used. If the directory holds two or more of the standard names it stops (exit 2) and asks for one by name, because `check` grades each of them and a config written from one would leave the other reported. It does not search parent directories.
 
 The generated file is a starting point. Replace each `TODO` reason with a real justification (`enabled: false` plus a `reason` is the right shape if a rule is universally inapplicable), or delete entries you intend to fix.
 

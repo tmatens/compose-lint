@@ -93,7 +93,9 @@ itself for `network_mode: service:<name>`.
    to: the user named the whole set.
 
 6. **`init` takes `-f` in place of `FILE`.** `FILE` becomes optional. Naming
-   both, or neither, is a usage error. The config is written beside the first
+   both, or neither, is a usage error. (Naming neither has since become
+   discovery in the working directory: see the 2026-11-30 amendment of
+   [ADR-011](011-config-bootstrap-ux.md).) The config is written beside the first
    file, where `check` looks for it first.
 
 **How this sits with ADR-026 section 4.** That section keeps the artifact

@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written, and it works with a read-only mount. `--force` is ignored with
   `-o -`, and a file with no findings prints nothing and exits 0. ADR-011 is
   amended ([#1417](https://github.com/tmatens/compose-lint/issues/1417)).
+- **`init` with no file named uses the Compose file in the current
+  directory.** `compose-lint init` was a usage error, while `compose-lint`
+  alone finds the file. `init` now looks where `check` looks: the current
+  directory, for the four standard names or for the list a `COMPOSE_FILE` in
+  the `.env` selects, and a note says which file it used. When two or more
+  standard-named files are present it exits 2 and asks for one by name,
+  because `check` grades each of them and `init` writes one config for one
+  project. It does not search parent directories. `check` is unchanged.
+  ADR-011 is amended
+  ([#1418](https://github.com/tmatens/compose-lint/issues/1418)).
 
 ### Changed
 
