@@ -67,7 +67,8 @@ fix options:
 
 init options:
   -o, --output PATH            Where to write the config (default: .compose-lint.yml
-                               beside FILE, where check looks for it first)
+                               beside FILE, where check looks for it first). `-`
+                               prints it to stdout and writes no file
   --force                      Overwrite an existing config file
   -f, --file FILE              A file of one project, as `docker compose -f` takes
                                it. Repeat for each file, in merge order. Takes the
@@ -82,6 +83,15 @@ merged, the `.env` consulted for `COMPOSE_FILE`, every `env_file:` read — so
 the suppressions it writes are the findings `check` will report. Baseline
 with the same `--no-merge-overrides` / `--no-env` you gate with, or the two
 disagree.
+
+`init FILE -o -` prints the config to stdout and writes no file. Stdout
+carries the config and nothing else: every note, warning and error, and the
+status line, stay on stderr, so `init FILE -o - > PATH` leaves the file
+`init FILE -o PATH` writes. With nothing written, the refusal to replace an
+existing config does not apply and `--force` is ignored. A file with no
+findings prints nothing and exits 0, so a redirect leaves an empty file,
+which `check` reads as no config. A
+file that is really named `-` is `-o ./-`.
 
 `-f a.yaml -f b.yaml` names the files of one project, the way
 `docker compose -f` does. They are merged in that order and linted as the one
@@ -141,7 +151,7 @@ not the failure.
 
 | | `check` | `fix` | `init` |
 |---|---|---|---|
-| **0** | No finding at or above `--fail-on`. | The diff was printed, or the fixes were written, or there was nothing to fix. Findings left to fix by hand, and coverage gaps it reported, do not change this. | The config was written, or there were no findings to write one from. |
+| **0** | No finding at or above `--fail-on`. | The diff was printed, or the fixes were written, or there was nothing to fix. Findings left to fix by hand, and coverage gaps it reported, do not change this. | The config was written, or printed with `-o -`, or there were no findings to write one from. |
 | **1** | A finding at or above `--fail-on`. | Never. | Never. |
 | **2** | compose-lint could not run, or could not see the whole stack: bad arguments; a file missing, not valid Compose, or over a [size limit](what-a-run-reads.md#size-limits); a crashed rule; a config error, or a config warning under `--strict-config`; a [coverage gap](compatibility.md#coverage-gaps-are-not-findings) not accepted with `--allow-partial-coverage`; or an `--output` path that was refused or could not be written. | Bad arguments; a file missing or not valid Compose; a crashed rule or fixer; the 20,000-findings limit; a computed fix that fails the re-parse or verify check; a refused write (read-only file, symlink, hard link, unwritable directory); a config error. Nothing is written to that file, and the rest of the batch still runs. | Bad arguments; the file missing or not valid Compose; a crashed rule; the 20,000-findings limit; an existing config without `--force`; a failed write. |
 
@@ -192,6 +202,9 @@ the container as yourself:
 docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/src" \
   composelint/compose-lint fix --apply
 ```
+
+`init` can skip the write: `init FILE -o - > .compose-lint.yml` prints the
+config for the shell to save, with no `--user` and a read-only mount.
 
 Linting needs no `--user`, and a read-only mount (`:ro`) is enough for it. The
 exception is a project directory that other users may not read or search, for

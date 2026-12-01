@@ -351,6 +351,7 @@ you triage afterwards:
 compose-lint init docker-compose.yml          # writes ./.compose-lint.yml
 compose-lint init docker-compose.yml -o ci.yml # write somewhere else
 compose-lint init docker-compose.yml --force   # overwrite an existing config
+compose-lint init docker-compose.yml -o -      # print it, write nothing
 ```
 
 Each finding becomes a per-service `exclude_services` entry with a `TODO`

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`init -o -` prints the config to stdout.** `init` could only write a
+  file, so from the Docker image it needed a writable mount and `--user`.
+  `compose-lint init FILE -o -` prints the config and writes nothing, and
+  stdout carries only the config: the status line, notes, warnings and errors
+  stay on stderr, as they do for `check --format json` and the `fix` diff. So
+  `init FILE -o - > .compose-lint.yml` leaves the file `init` would have
+  written, and it works with a read-only mount. `--force` is ignored with
+  `-o -`, and a file with no findings prints nothing and exits 0. ADR-011 is
+  amended ([#1417](https://github.com/tmatens/compose-lint/issues/1417)).
+
 ### Changed
 
 - **The CLI reference says how to run the Docker image when it has to write,
@@ -19,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Running from the Docker image](docs/cli.md#running-from-the-docker-image)
   section gives the `--user` form for writes and the repository-root mount
   with `-w` for the second case. The Docker Hub overview links to it.
+- **`init -o -` no longer writes a file named `-`.** It did before this
+  release. Name that file as `-o ./-`.
+- **`init` escapes a service name that carries a character which reorders or
+  hides text.** A name with, for example, U+202E was written into the config
+  as it was. It is now written with its non-ASCII characters as YAML escapes,
+  and reloads as the same name. Other names are written as before.
 
 ## [1.9.1] - 2026-11-30
 

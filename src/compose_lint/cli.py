@@ -682,7 +682,8 @@ def _add_init_subparser(
         default=None,
         help=(
             "where to write the config (default: .compose-lint.yml beside FILE, "
-            "where check looks for it first)"
+            "where check looks for it first); '-' prints it to stdout and "
+            "writes no file"
         ),
     )
     init.add_argument(
@@ -2359,15 +2360,51 @@ def _note_config_shadowed(out_path: Path, primary: str) -> None:
         )
 
 
+# `init -o -`: the config goes to stdout and no file is written (ADR-011
+# amendment). A file that is really named `-` is reached as `./-`.
+_STDOUT = "-"
+
+
+def _init_counts(findings: list[Finding]) -> str:
+    """How much a baseline suppresses, for the status line that reports it."""
+    rule_count = len({f.rule_id for f in findings})
+    pair_count = len({(f.rule_id, f.service) for f in findings})
+    return f"{pair_count} suppression(s) across {rule_count} rule(s)"
+
+
+def _print_init_config(named: str, findings: list[Finding]) -> NoReturn:
+    """Finish ``init -o -``: the config on stdout, the status line on stderr.
+
+    Stdout carries the config and nothing else, the rule ``check --format
+    json`` and the ``fix`` diff already keep, so ``init FILE -o - > PATH``
+    leaves exactly the file ``init FILE -o PATH`` writes. It is the same text
+    from the same renderer. A name from the Compose file reaches it only
+    through the YAML emitter, which escapes what a terminal would act on.
+
+    There is no file here, so nothing the write path guards applies: no
+    "already exists" refusal, which is why ``--force`` has nothing to do and
+    is ignored, no read-only check, and no note about a config this one would
+    take over from. A clean file prints nothing, as it writes nothing on disk.
+    """
+    if not findings:
+        emit(f"{named}: no findings; nothing to suppress, no config printed")
+        sys.exit(0)
+    _stdout_print(render_config(findings), end="", flush=True)
+    emit(f"printed a config with {_init_counts(findings)} to stdout")
+    sys.exit(0)
+
+
 def _run_init(args: argparse.Namespace) -> NoReturn:
     """Run the `init` operation (ADR-011).
 
     Lint a single Compose file with no existing config (raw findings) and write
     a starter ``.compose-lint.yml`` whose entries the user triages. Refuses to
     clobber an existing config without ``--force``. Status goes to stderr; the
-    artifact lands on disk. Exit 0 on a successful write (or when there is
-    nothing to suppress), 2 on usage/parse error or overwrite-without-force —
-    findings are the input here, not the failure signal.
+    artifact lands on disk, or on stdout for ``-o -``, where it is the only
+    thing written there on any path through this function. Exit 0 on a
+    successful write (or when there is nothing to suppress), 2 on usage/parse
+    error or overwrite-without-force — findings are the input here, not the
+    failure signal.
 
     The file is planned and loaded the way ``check`` plans and loads it: the
     sibling override is merged (ADR-025), the ``.env`` may select the
@@ -2451,6 +2488,8 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
         # holds at exit 2 on the same crash, is where that surfaces.
         emit(f"Error: {group.primary}: a rule failed; no baseline written")
         sys.exit(2)
+    if args.output == _STDOUT:
+        _print_init_config(named, findings)
     try:
         out_path = (
             Path(args.output)
@@ -2511,9 +2550,5 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
         with contextlib.suppress(OSError):
             out_path.chmod(0o644)
 
-    rule_count = len({f.rule_id for f in findings})
-    pair_count = len({(f.rule_id, f.service) for f in findings})
-    emit(
-        f"wrote {out_path} with {pair_count} suppression(s) across {rule_count} rule(s)"
-    )
+    emit(f"wrote {out_path} with {_init_counts(findings)}")
     sys.exit(0)
