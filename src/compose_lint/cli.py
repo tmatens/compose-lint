@@ -2393,6 +2393,12 @@ def _print_init_config(named: str, findings: list[Finding]) -> NoReturn:
     if not findings:
         emit(f"{named}: no findings; nothing to suppress, no config printed")
         sys.exit(0)
+    stream = sys.stdout
+    if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+        # The file `init` writes has the renderer's line endings as they are.
+        # A redirect gets the same bytes; left alone, a Windows stream would
+        # turn each one into CRLF.
+        stream.reconfigure(newline="\n")
     _stdout_print(render_config(findings), end="", flush=True)
     emit(f"printed a config with {_init_counts(findings)} to stdout")
     sys.exit(0)
@@ -2407,6 +2413,9 @@ def _init_discovered(args: argparse.Namespace, selection: Selection) -> str:
     so it takes one project. Compose would pick one of two standard-named
     files and ``check`` grades both, so a config written from either leaves
     ``check`` reporting the other; the user is told to name the file.
+
+    The project has to start in the working directory too, because the
+    config goes beside its first file and nothing here was named.
     """
     if not selection.groups:
         _exit_2_with_envelope(args, _nothing_to_lint(selection), gaps=selection.gaps)
@@ -2419,6 +2428,20 @@ def _init_discovered(args: argparse.Namespace, selection: Selection) -> str:
         )
         sys.exit(2)
     (group,) = selection.groups
+    beside = Path(group.primary).parent
+    if beside != Path("."):
+        # A `COMPOSE_FILE` list may start in another directory, and the
+        # config is written beside the first file. With no file named, that
+        # is a write somewhere the user did not point at, chosen by a `.env`
+        # (and, through a linked directory, into any part of the
+        # repository). Naming a file is how the user says so.
+        emit(
+            f"Error: init found {group.primary}, which is not in the current "
+            f"directory; {ENV_FILENAME} selects it. The config would be "
+            f"written in {beside.as_posix()}/. Name the file to do that: "
+            "pass FILE, or -f for each file of one project"
+        )
+        sys.exit(2)
     emit(f"note: no file was named, so init uses {group.primary}, found here")
     return group.primary
 

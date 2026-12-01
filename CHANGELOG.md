@@ -25,8 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `.env` selects, and a note says which file it used. When two or more
   standard-named files are present it exits 2 and asks for one by name,
   because `check` grades each of them and `init` writes one config for one
-  project. It does not search parent directories. `check` is unchanged.
-  ADR-011 is amended
+  project. It also exits 2 when a `COMPOSE_FILE` list starts with a file in
+  another directory, since the config is written beside the first file and
+  none was named. It does not search parent directories. `check` is
+  unchanged. ADR-011 is amended
   ([#1418](https://github.com/tmatens/compose-lint/issues/1418)).
 
 ### Changed
@@ -51,10 +53,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `-w` for the second case. The Docker Hub overview links to it.
 - **`init -o -` no longer writes a file named `-`.** It did before this
   release. Name that file as `-o ./-`.
-- **`init` escapes a service name that carries a character which reorders or
-  hides text.** A name with, for example, U+202E was written into the config
-  as it was. It is now written with its non-ASCII characters as YAML escapes,
-  and reloads as the same name. Other names are written as before.
+- **`init` escapes what a terminal or a CI log would act on in a service
+  name.** The config can now be printed, so a name in it gets what the other
+  stdout surfaces get. A character that reorders or hides text, U+202E for
+  example, was written as it was and is now a YAML escape. The bracket of a
+  CI log command opener, `##[` or `##vso[`, is written as an escape as well,
+  as it is in `--format json`. Both reload as the same name, and other names
+  are written as before.
+
+### Fixed
+
+- **`init` no longer writes a config `check` cannot read when a service name
+  is very long.** PyYAML reads a mapping key written on one line only up to
+  1,024 characters, and `init` wrote every name that way. A name past that
+  length, or a shorter one of characters YAML writes as long escapes, gave a
+  config that `check` refused with `Invalid YAML in config file` (exit 2),
+  after `init` had reported success. Such a name is now written in YAML's
+  explicit `? key` form, which has no limit.
 
 ## [1.9.1] - 2026-11-30
 

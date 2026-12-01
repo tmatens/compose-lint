@@ -87,7 +87,9 @@ disagree.
 `init FILE -o -` prints the config to stdout and writes no file. Stdout
 carries the config and nothing else: every note, warning and error, and the
 status line, stay on stderr, so `init FILE -o - > PATH` leaves the file
-`init FILE -o PATH` writes. With nothing written, the refusal to replace an
+`init FILE -o PATH` writes, byte for byte. (`--help` still prints the help
+there, as it does for every command.) `check --output -` is not the same
+thing: it writes a file named `-`. With nothing written, the refusal to replace an
 existing config does not apply and `--force` is ignored. A file with no
 findings prints nothing and exits 0, so a redirect leaves an empty file,
 which `check` reads as no config. A
@@ -97,9 +99,13 @@ With no `FILE` and no `-f`, `init` looks where `check` looks: the current
 directory, for `compose.yml`, `compose.yaml`, `docker-compose.yml` or
 `docker-compose.yaml`, or for the list a `COMPOSE_FILE` in the `.env` there
 selects. It uses the one project it finds and says which file that is. When
-two or more of those names are present it exits 2 and asks for the file by
+it finds more than one, which is two or more of those names with no
+`COMPOSE_FILE` choosing between them, it exits 2 and asks for the file by
 name: `check` grades each of them, and `init` writes one config for one
-project. Parent directories are not searched.
+project. It also exits 2 when a `COMPOSE_FILE` list starts with a file in
+another directory, because the config is written beside the first file and
+no file was named; naming a file is how you ask for that. Parent directories
+are not searched.
 
 `-f a.yaml -f b.yaml` names the files of one project, the way
 `docker compose -f` does. They are merged in that order and linted as the one

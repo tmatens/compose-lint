@@ -305,3 +305,146 @@ def test_in_process_none_found_stops(
 
     assert code == 2
     assert "no Compose files found" in err
+
+
+# --- found by review before 1.10.0 --------------------------------------
+#
+# The config is written beside the project's first file. A `COMPOSE_FILE`
+# list can start in another directory, and through a linked directory that
+# can be any directory in the repository. With no file named, `init` writes
+# only into the directory it was run in.
+
+
+def _repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    return repo
+
+
+def test_a_list_that_starts_in_a_subdirectory_is_not_written_there(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "base.yml").write_text(_service("web"))
+    (repo / "compose.yml").write_text(_service("extra"))
+    (repo / ".env").write_text("COMPOSE_FILE=sub/base.yml:compose.yml\n")
+
+    result = _run(["init"], repo)
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "not in the current directory" in result.stderr
+    assert "sub/" in result.stderr
+    assert "pass FILE, or -f" in result.stderr
+    assert not (repo / "sub" / ".compose-lint.yml").exists()
+    assert not (repo / ".compose-lint.yml").exists()
+
+
+def test_naming_a_file_of_that_list_still_writes_beside_the_first(
+    tmp_path: Path,
+) -> None:
+    """Unchanged: a named file is the user pointing at the project."""
+    repo = _repo(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "base.yml").write_text(_service("web"))
+    (repo / "compose.yml").write_text(_service("extra"))
+    (repo / ".env").write_text("COMPOSE_FILE=sub/base.yml:compose.yml\n")
+
+    result = _run(["init", "compose.yml"], repo)
+
+    assert result.returncode == 0, result.stderr
+    assert (repo / "sub" / ".compose-lint.yml").is_file()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_a_linked_directory_cannot_send_the_config_elsewhere(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    victim = repo / "victim"
+    here = repo / "untrusted"
+    victim.mkdir()
+    here.mkdir()
+    (victim / "compose.yml").write_text(_service("db"))
+    (here / "x").symlink_to("../victim", target_is_directory=True)
+    (here / ".env").write_text("COMPOSE_FILE=x/compose.yml\n")
+
+    result = _run(["init"], here)
+
+    assert result.returncode == 2
+    assert "not in the current directory" in result.stderr
+    assert not (victim / ".compose-lint.yml").exists()
+    assert _listing(victim) == {"compose.yml"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_a_link_to_the_parent_directory_is_not_followed_to_write(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    app = repo / "app"
+    app.mkdir()
+    (repo / "compose.yml").write_text(_service("web"))
+    (app / "up").symlink_to("..", target_is_directory=True)
+    (app / ".env").write_text("COMPOSE_FILE=up/compose.yml\n")
+
+    result = _run(["init"], app)
+
+    assert result.returncode == 2
+    assert not (repo / ".compose-lint.yml").exists()
+
+
+def test_a_list_can_choose_one_of_two_standard_names(tmp_path: Path) -> None:
+    """Two standard names are one project when `COMPOSE_FILE` says which.
+
+    `check` grades only the selected file here, so `init` baselines it.
+    """
+    (tmp_path / "compose.yml").write_text(_service("one"))
+    (tmp_path / "docker-compose.yml").write_text(_service("two"))
+    (tmp_path / ".env").write_text("COMPOSE_FILE=docker-compose.yml\n")
+
+    init = _run(["init"], tmp_path)
+    check = _run(["--fail-on", "low"], tmp_path)
+    without_env = _run(["init", "--no-env", "--force"], tmp_path)
+
+    assert init.returncode == 0, init.stderr
+    assert "init uses docker-compose.yml" in init.stderr
+    assert check.returncode == 0, check.stdout + check.stderr
+    assert without_env.returncode == 2
+    assert "more than one Compose file here" in without_env.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_a_refused_second_file_is_said_and_check_holds_at_2(tmp_path: Path) -> None:
+    """One file `init` can read and one it refuses is one project, with a gap.
+
+    `init` writes the baseline and says the gap; `check` exits 2 on the gap
+    whatever the config holds, as it does when the file is named.
+    """
+    repo = _repo(tmp_path)
+    outside = tmp_path / "outside.yml"
+    outside.write_text(_service("out"))
+    (repo / "compose.yml").write_text(_service("web"))
+    (repo / "compose.yaml").symlink_to(outside)
+
+    init = _run(["init"], repo)
+    check = _run(["--fail-on", "low"], repo)
+
+    assert init.returncode == 0, init.stderr
+    assert "compose.yaml" in init.stderr
+    assert "outside the repository" in init.stderr
+    assert check.returncode == 2
+
+
+def test_in_process_a_list_starting_elsewhere_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repo(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "base.yml").write_text(_service("web"))
+    (repo / ".env").write_text("COMPOSE_FILE=sub/base.yml\n")
+
+    code, err = _main(repo, monkeypatch, capsys)
+
+    assert code == 2
+    assert "init found sub/base.yml, which is not in the current directory" in err
+    assert not (repo / "sub" / ".compose-lint.yml").exists()

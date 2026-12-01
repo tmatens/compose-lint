@@ -210,9 +210,21 @@ file.
 
 A service name reaches the config through the YAML emitter, which escapes
 control characters and left the rest of Unicode as it was. Now that the config
-can be printed to a terminal, a name carrying a character that reorders or
-hides text is written with its non-ASCII characters escaped. It reloads as the
-same name.
+can be printed to a terminal or a CI log, a name gets what every other stdout
+surface gets: a character that reorders or hides text is written as its YAML
+escape, and the bracket of a CI log command opener (`##[`, `##vso[`) is
+written as an escape too, as `defuse_json` does for JSON. Both reload as the
+same name. The first version of this amendment escaped every non-ASCII
+character of such a name and did nothing about the opener; a review before
+1.10.0 found both, and found that the longer escaped name could pass PyYAML's
+1,024-character limit for a key on one line, which a plain long name already
+could. A key past 1,000 characters is now written in the explicit `? key`
+form.
+
+`--help` is the one thing besides the config that reaches stdout, as for every
+command. On a stream that is not a terminal the line endings are left as the
+renderer wrote them, so a redirect gives the bytes the file would hold on
+every platform.
 
 **Amendment (2026-11-30) — `init` with no file named finds the project:**
 
@@ -230,9 +242,18 @@ plans: the working directory, for the four standard names, or for the list a
 
 1. **One project found: it is used**, and a note on stderr names the file.
 2. **Two or more: exit 2**, naming them, with the instruction to pass `FILE`
-   or `-f`. Nothing is written.
+   or `-f`. Nothing is written. Two standard names with a `COMPOSE_FILE` that
+   selects one are one project, as they are for `check`.
 3. **None: the error `check` gives.**
 4. **Parent directories are not searched**, as for `check`.
+5. **The project has to start in the working directory.** A `COMPOSE_FILE`
+   list may put a file in another directory first, and the config is written
+   beside the first file. With no file named, that would be a write into a
+   directory the user did not point at, chosen by a `.env`, and through a
+   linked directory it could be any directory in the repository. `init`
+   exits 2 and asks for the file by name. A review before 1.10.0 found this;
+   the named-file form is unchanged, because naming a file of the project is
+   the user pointing at it.
 
 Compose 5.8.1 does it differently, and the difference is deliberate. With two
 standard-named files in a directory it warns and uses one (`compose.yaml`

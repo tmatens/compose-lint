@@ -198,8 +198,25 @@ def test_json_and_sarif_on_stdout(tmp_path: Path, fmt: str) -> None:
     result = _run(["--format", fmt, "compose.yml"], tmp_path)
     _no_command(result.stdout + result.stderr)
     assert "##[" not in result.stdout
+
     document = json.loads(result.stdout)
     assert f"a##[warning]{MARK}" in json.dumps(document, ensure_ascii=False)
+
+
+def test_the_init_config_on_stdout(tmp_path: Path) -> None:
+    """`init -o -` prints service names. It was added without this test, and
+    printed `##[` as written until a review before 1.10.0 caught it."""
+    (tmp_path / "compose.yml").write_text(
+        "services:\n"
+        f'  "a##[warning]{MARK}":\n    image: nginx:latest\n'
+        f'  "b##vso[task.setvariable variable=x]{MARK}":\n    image: nginx:latest\n',
+        encoding="utf-8",
+    )
+    result = _run(["init", "compose.yml", "-o", "-"], tmp_path)
+    assert MARK in result.stdout
+    _no_command(result.stdout + result.stderr)
+    assert "##[" not in result.stdout
+    assert "##vso[" not in result.stdout
 
 
 def test_an_argument_argparse_rejects(tmp_path: Path) -> None:
