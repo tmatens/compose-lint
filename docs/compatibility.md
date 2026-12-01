@@ -249,7 +249,9 @@ one, is opened by Compose, which deploys what it reads from it. compose-lint
 reads regular files only, since reading a pipe consumes it and can block
 forever, and it treated the pipe as an absent file with nothing said. From
 the release after 1.9.0 it is an `unread_input` warning that names the file
-and changes no exit code. From 1.10.0 it is a coverage gap and exits 2.
+and changes no exit code. From 1.11.0 it is a coverage gap and exits 2. (1.9.1
+named 1.10.0 for that. It moved one release later so the warning is out for a
+full release first.)
 
 Neither is a change to the exit-code contract: `0` / `1` / `2` keep their
 meanings and no code is added. The reasoning is recorded in
