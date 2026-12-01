@@ -393,3 +393,52 @@ def test_a_usage_error_writes_no_file(
         cli.main(["check", "-o", "r.sarif", "--fail-on", "nope", "compose.yml"])
     assert stop.value.code == 2
     assert not (project / "r.sarif").exists()
+
+
+# --- `-` is stdout -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("fmt", ["text", "json", "sarif"])
+def test_a_dash_is_stdout(
+    project: Path, capsys: pytest.CaptureFixture[str], fmt: str
+) -> None:
+    """`-o -` prints what no `--output` prints, as `init -o -` prints its config."""
+    expected_code, expected = _stdout_of(capsys, "--format", fmt, "compose.yml")
+
+    code, out = _stdout_of(capsys, "--format", fmt, "-o", "-", "compose.yml")
+
+    assert code == expected_code == 1
+    assert out == expected
+    assert not (project / "-").exists()
+    assert {p.name for p in project.iterdir()} == {".git", "compose.yml"}
+
+
+@pytest.mark.parametrize("spelling", [("-o", "-"), ("--output", "-"), ("--output=-",)])
+def test_every_spelling_of_the_dash_is_stdout(
+    project: Path, capsys: pytest.CaptureFixture[str], spelling: tuple[str, ...]
+) -> None:
+    code, out = _stdout_of(capsys, "--format", "json", *spelling, "compose.yml")
+
+    assert code == 1
+    assert out.startswith("{")
+    assert not (project / "-").exists()
+
+
+def test_a_file_named_dash_is_still_reachable(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = _stdout_of(capsys, "--format", "json", "-o", "./-", "compose.yml")
+
+    assert code == 1
+    assert out == ""
+    assert (project / "-").read_text(encoding="utf-8").startswith("{")
+
+
+def test_a_dash_with_explain_is_explain(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no file involved there is nothing for `--explain` to conflict with."""
+    code, out = _stdout_of(capsys, "--explain", "CL-0002", "-o", "-")
+
+    assert code == 0
+    assert "CL-0002" in out

@@ -60,6 +60,12 @@ SURFACES = (
     Surface("check skipping suppressed", ("check", "--skip-suppressed", FILE)),
     Surface("check json", ("check", "--format", "json", FILE), "json"),
     Surface("check sarif", ("check", "--format", "sarif", FILE), "json"),
+    Surface("check to named stdout", ("check", "-o", "-", FILE)),
+    Surface(
+        "check json to named stdout",
+        ("check", "--format", "json", "-o", "-", FILE),
+        "json",
+    ),
     Surface("fix dry run", ("fix", FILE)),
     Surface("init to stdout", ("init", FILE, "-o", "-"), "yaml"),
 )
@@ -159,10 +165,9 @@ OPTIONS: dict[tuple[str, str], str] = {
     ("check", "quiet"): "surface: check quiet",
     ("check", "verbose"): "surface: check verbose",
     ("check", "skip_suppressed"): "surface: check skipping suppressed",
-    ("check", "output"): (
-        "the same report a surface above prints, written to a file with "
-        "nothing added; tests/test_check_output.py"
-    ),
+    # A PATH gets the same report a surface above prints, written to a file
+    # with nothing added (tests/test_check_output.py). `-` is stdout.
+    ("check", "output"): ("surface: check to named stdout, check json to named stdout"),
     ("check", "explain"): "prints a rule's own doc; no text from a linted file",
     ("check", "no_pager"): "how --explain is shown; no text from a linted file",
     ("check", "allow_partial_coverage"): _SAME_TEXT,
