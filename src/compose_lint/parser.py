@@ -2501,7 +2501,43 @@ class Loaded:
     env_values: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
-def load_compose_full(path: str | Path, *, use_env: bool = True) -> Loaded:
+def _selecting_layers(
+    env_dir: str | Path | None, base_dir: Path
+) -> tuple[Path | _EnvFiles, ...]:
+    """The environment layers of a project a ``COMPOSE_FILE`` list selected.
+
+    ``env_dir`` is the directory whose ``.env`` held the list and ``base_dir``
+    the project directory, the first file's. Compose reads the first ``.env``
+    to find the list, so what it sets is in force before the project's own
+    ``.env`` is read, and the project's fills in only the names left unset.
+    Measured on Compose 5.8.1 with ``COMPOSE_FILE=sub/base.yml``: ``P=true``
+    in ``./.env`` beats ``P=false`` in ``sub/.env``, and a ``P`` set only in
+    ``sub/.env`` still applies.
+
+    Taking values from ``sub/.env`` alone graded ``privileged: ${P}`` as
+    false while Compose deployed it true. Relative paths are not affected:
+    they resolve against the first file's directory in both.
+
+    Empty when the two are one directory, which is the usual case, and when
+    the selecting ``.env`` cannot be read here (the selection reported that).
+    """
+    if env_dir is None:
+        return ()
+    selecting = Path(env_dir).absolute()
+    if selecting == base_dir:
+        return ()
+    text = read_env_text(selecting, within=containment_root(selecting))
+    if text is None:
+        return ()
+    # An `_EnvFiles` layer, outermost, so it wins every name it shares. Its
+    # directory is the project's, which is the frame `env_file:` paths and
+    # gap messages are read in.
+    return (base_dir, _EnvFiles(base_dir, (text,)))
+
+
+def load_compose_full(
+    path: str | Path, *, use_env: bool = True, env_dir: str | Path | None = None
+) -> Loaded:
     """Load a Compose file, reporting the references that stayed gaps.
 
     The coverage-reporting sibling of :func:`load_compose`. A cross-file
@@ -2548,6 +2584,7 @@ def load_compose_full(path: str | Path, *, use_env: bool = True) -> Loaded:
         base_dir=base_dir,
         use_env=use_env,
         project_dir=containment_root(base_dir),
+        env_dirs=_selecting_layers(env_dir, base_dir),
         document_path=filepath.absolute(),
         env_seen=env_values,
     )
@@ -3097,6 +3134,7 @@ def load_document(
     use_env: bool = True,
     project_dir: Path | None = None,
     overlay: bool = False,
+    env_dir: str | Path | None = None,
 ) -> Document:
     """Load one Compose file as a :class:`Document` ready to merge.
 
@@ -3131,6 +3169,7 @@ def load_document(
         empty_ok=overlay,
         use_env=use_env,
         project_dir=containment_root(base_dir),
+        env_dirs=_selecting_layers(env_dir, base_dir),
         document_path=filepath.absolute(),
         env_seen=env_values,
     )
@@ -3149,7 +3188,12 @@ def load_document(
     )
 
 
-def load_merged(paths: list[str | Path], *, use_env: bool = True) -> Merged:
+def load_merged(
+    paths: list[str | Path],
+    *,
+    use_env: bool = True,
+    env_dir: str | Path | None = None,
+) -> Merged:
     """Load and merge several Compose files into the configuration Compose runs.
 
     Later paths override earlier ones, which is the order Compose itself uses
@@ -3183,6 +3227,7 @@ def load_merged(paths: list[str | Path], *, use_env: bool = True) -> Merged:
                     use_env=use_env,
                     project_dir=project,
                     overlay=True,
+                    env_dir=env_dir,
                 )
             )
         except ComposeNotApplicableError as exc:

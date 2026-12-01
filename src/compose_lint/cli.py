@@ -1441,6 +1441,7 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
     merge_reason = {
         group.primary: group.reason for group in selection.groups if group.overlays
     }
+    env_dir_of = {group.primary: group.env_dir for group in selection.groups}
 
     # Print branded header in text mode before scanning begins. flush=True here
     # (and on the per-file text prints below) keeps block-buffered stdout from
@@ -1505,7 +1506,11 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
         merged: Merged | None = None
         try:
             if overlays:
-                merged = load_merged([filepath, *overlays], use_env=not args.no_env)
+                merged = load_merged(
+                    [filepath, *overlays],
+                    use_env=not args.no_env,
+                    env_dir=env_dir_of.get(filepath),
+                )
                 data, lines, gaps = merged.data, merged.lines, merged.gaps
                 env_values = merged.env_values
                 # Not a coverage gap — coverage was achieved, not missed — so
@@ -1519,7 +1524,11 @@ def _check(args: argparse.Namespace, read: set[str] | None = None) -> NoReturn:
                     "configuration."
                 )
             else:
-                loaded = load_compose_full(filepath, use_env=not args.no_env)
+                loaded = load_compose_full(
+                    filepath,
+                    use_env=not args.no_env,
+                    env_dir=env_dir_of.get(filepath),
+                )
                 data, lines, gaps = loaded.data, loaded.lines, loaded.gaps
                 env_values = loaded.env_values
         except ComposeNotApplicableError as e:
@@ -2037,6 +2046,7 @@ def _run_fix(args: argparse.Namespace) -> NoReturn:
         for group in selection.groups
         if group.overlays
     }
+    fix_env_dir_of = {group.primary: group.env_dir for group in selection.groups}
 
     only = _validated_only(args.only, strict=args.strict_config)
     # The suppression reason names the file actually read, which with no
@@ -2051,7 +2061,11 @@ def _run_fix(args: argparse.Namespace) -> NoReturn:
         overlays = fix_overlay_of.get(filepath)
         try:
             if overlays:
-                merged = load_merged([filepath, *overlays], use_env=not args.no_env)
+                merged = load_merged(
+                    [filepath, *overlays],
+                    use_env=not args.no_env,
+                    env_dir=fix_env_dir_of.get(filepath),
+                )
                 data, lines, gaps = merged.data, merged.lines, merged.gaps
                 env_values = merged.env_values
                 resets = merged.resets
@@ -2060,7 +2074,11 @@ def _run_fix(args: argparse.Namespace) -> NoReturn:
                     "linting. Only findings written in this file can be fixed here."
                 )
             else:
-                loaded = load_compose_full(filepath, use_env=not args.no_env)
+                loaded = load_compose_full(
+                    filepath,
+                    use_env=not args.no_env,
+                    env_dir=fix_env_dir_of.get(filepath),
+                )
                 data, lines, gaps = loaded.data, loaded.lines, loaded.gaps
                 env_values = loaded.env_values
                 # A `!reset` needs no second document to matter: it deletes the
@@ -2490,7 +2508,9 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
     use_env = not args.no_env
     try:
         if group.overlays:
-            merged = load_merged(list(group.paths), use_env=use_env)
+            merged = load_merged(
+                list(group.paths), use_env=use_env, env_dir=group.env_dir
+            )
             data, lines, gaps = merged.data, merged.lines, merged.gaps
             env_values = merged.env_values
             overlays = list(group.overlays)
@@ -2500,7 +2520,9 @@ def _run_init(args: argparse.Namespace) -> NoReturn:
                 f"linting, {why}. Suppressions describe the combined configuration."
             )
         else:
-            loaded = load_compose_full(group.primary, use_env=use_env)
+            loaded = load_compose_full(
+                group.primary, use_env=use_env, env_dir=group.env_dir
+            )
             data, lines, gaps = loaded.data, loaded.lines, loaded.gaps
             env_values = loaded.env_values
     except ComposeNotApplicableError as e:

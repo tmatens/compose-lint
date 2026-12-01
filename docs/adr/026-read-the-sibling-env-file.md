@@ -307,6 +307,43 @@ reader is entitled to know which one wins when the two disagree.
   than proof, and it means the semantics above have no reference implementation to
   check against beyond Compose itself.
 
+**Amendment (2026-12-01) — three places a value was not Compose's:**
+
+The Consequences above said `.env` parsing is a compatibility surface to be
+derived from the binary. A comparison of 96 synthetic projects on Compose
+5.8.1 found three places where compose-lint read a different value from the
+one Compose deploys. Each was a run that passed over `privileged: true`
+supplied through a variable, with nothing said.
+
+1. **The `.env` that holds the list also supplies values, and it wins.** The
+   Decision treated the project directory's `.env`, the one beside the first
+   file, as the only source of values. That is the whole story when the list
+   and its first file share a directory. When `./.env` holds
+   `COMPOSE_FILE=sub/base.yml`, Compose has read `./.env` to find the list,
+   and what it sets is in force before `sub/.env` is read: `./.env` wins a
+   name both set, and `sub/.env` fills in the rest. compose-lint read
+   `sub/.env` alone. It now reads both in that order, and the header names
+   both (§5). Relative paths were measured too and are unchanged: they
+   resolve from the first file's directory in both tools.
+2. **A quoted value ends at its closing quote.** `K="v" # note` shipped
+   `"v"`, quotes included, because the quotes counted only when the value
+   also ended with one. godotenv reads the rest of the line as the next
+   statement: a comment, another assignment, or a bare key.
+3. **A key ends at `=` or `:`, whichever comes first.** `K: v` was a skipped
+   line.
+
+A single-quoted body was also read wrongly in one respect: a backslash keeps
+a quote open there (`'a\'b'` is `a'b`), where the first quote was taken to
+close it.
+
+One difference is kept. A bare `K` line after `K=v` leaves `v` in force for
+Compose when the shell has no `K`, and takes the shell's value when it has
+one. compose-lint does not read the shell (§3), so it reports `K` unresolved
+there, as it does for any bare key.
+
+`tests/test_env_values_like_compose.py` holds the measured table and asks
+Compose again wherever one is installed.
+
 **Scope:** This ADR amends ADR-025's closing paragraph, which excluded `COMPOSE_FILE`
 and `.env` pending this question. It leaves ADR-023 intact: clause 2's declared-proxy
 rule is what §5 satisfies, and clause 3's opt-in-flag provision still governs anything
