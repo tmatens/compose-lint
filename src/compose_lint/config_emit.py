@@ -18,6 +18,7 @@ import re
 
 import yaml
 
+from compose_lint._output import sanitize
 from compose_lint.models import Finding, Severity
 
 _PLACEHOLDER_REASON = "TODO: justify or fix"
@@ -89,8 +90,20 @@ def _scalar(value: str) -> str:
         return value
     # `default_style='"'` forces the double-quoted form, which is what this
     # emitter wants and which yields a single line with no document markers.
+    rendered = _double_quoted(value, allow_unicode=True)
+    if sanitize(rendered) != rendered:
+        # The emitter escapes control characters and leaves the rest of
+        # Unicode as it is, which includes the characters that reorder or hide
+        # text (U+202E and the like). The config is also printed, by
+        # `init -o -`, so a name carrying one is written with every non-ASCII
+        # character escaped. It reloads as the same string.
+        rendered = _double_quoted(value, allow_unicode=False)
+    return rendered
+
+
+def _double_quoted(value: str, *, allow_unicode: bool) -> str:
     return yaml.safe_dump(
-        value, default_style='"', width=10**9, allow_unicode=True
+        value, default_style='"', width=10**9, allow_unicode=allow_unicode
     ).rstrip("\n")
 
 

@@ -47,6 +47,7 @@ Rather than hand-author the file from this page, run `compose-lint init` to turn
 compose-lint init docker-compose.yml          # writes ./.compose-lint.yml
 compose-lint init docker-compose.yml -o ci.yml # write somewhere else
 compose-lint init docker-compose.yml --force   # overwrite an existing config
+compose-lint init docker-compose.yml -o -      # print it, write nothing
 ```
 
 Every finding becomes a per-service [`exclude_services`](#per-service-exclusions) entry with a placeholder reason for you to fill in or delete:
@@ -67,6 +68,11 @@ rules:
 - **It refuses to overwrite an existing `.compose-lint.yml`** without `--force`, so a generated file can't clobber suppressions you've already triaged.
 - **It grades what `check` grades.** The sibling `compose.override.yml` is merged, the `.env` beside the file is consulted for `COMPOSE_FILE`, and every `env_file:` a service names is read — exactly as `check` does — so the baseline covers the findings the gate will actually see. `--no-merge-overrides` and `--no-env` narrow `init` the same way they narrow `check`; baseline with whichever flags you gate with.
 - **A clean file writes nothing** — `init` reports that there is nothing to suppress and exits 0.
+- **`-o -` prints the config to stdout** and writes no file. Nothing else is printed there, so `init FILE -o - > .compose-lint.yml` leaves the file `init` would have written. The shell empties that file before `init` starts, so the refusal to replace an existing config cannot protect it, and a run that fails or finds nothing leaves it empty, which `check` reads as no config. It needs no write access to the project, which is what makes it work from the Docker image with a read-only mount:
+
+  ```bash
+  docker run --rm -v "$(pwd):/src:ro" composelint/compose-lint init docker-compose.yml -o - > .compose-lint.yml
+  ```
 - Status goes to stderr; `init` takes a single `FILE` (no directory discovery), or one project named with `-f`, in which case the config is written beside the first file.
 
 The generated file is a starting point. Replace each `TODO` reason with a real justification (`enabled: false` plus a `reason` is the right shape if a rule is universally inapplicable), or delete entries you intend to fix.

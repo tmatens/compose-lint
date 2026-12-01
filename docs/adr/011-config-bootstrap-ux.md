@@ -177,3 +177,39 @@ single `FILE` through the same selection and merge path as `check`, and gained
 `--no-merge-overrides` / `--no-env` with `check`'s semantics so a gate that
 narrows its view can be baselined the same way. The single-`FILE` scope, the
 per-service encoding and the write contract are unchanged.
+
+**Amendment (2026-11-30) — `-o -` prints the config to stdout:**
+
+Decision 2 deferred stdout "until a user asks", and named `-o -` as the way to
+add it. A user asked ([#1417](https://github.com/tmatens/compose-lint/issues/1417)),
+with the case the file-writing default serves worst: the Docker image runs as
+UID 65532, so `init` needs a writable mount and `--user`, while every other
+read-only use of the image needs neither.
+
+`init FILE -o -` prints the config and writes no file.
+
+1. **Stdout carries the config and nothing else**, on every path through
+   `init`. This is the rule `check --format json`, `--format sarif` and the
+   `fix` dry-run diff already keep, and the question the "Out of scope" section
+   left for a second stdout-emitting mode: status lines were already on
+   stderr, so nothing moved. `tests/test_init_stdout.py` pins it, the failure
+   paths included.
+2. **It is the same text from the same renderer.** `init FILE -o - > PATH`
+   leaves the file `init FILE -o PATH` writes.
+3. **The write guards do not apply**, because there is no file: no refusal
+   over an existing config, no read-only check, no note about a config this
+   one takes over from. `--force` has nothing to do and is ignored, so a
+   script that always passes it keeps working.
+4. **No findings prints nothing** and exits 0, as it writes nothing on disk.
+5. **`-o -` no longer names a file called `-`.** `-o ./-` does.
+
+What Option A's pros said stdout cannot offer is still true: a redirect
+empties an existing config before `init` starts, and nothing here can refuse
+that. It is the user's own command, and the docs say so. The default stays the
+file.
+
+A service name reaches the config through the YAML emitter, which escapes
+control characters and left the rest of Unicode as it was. Now that the config
+can be printed to a terminal, a name carrying a character that reorders or
+hides text is written with its non-ASCII characters escaped. It reloads as the
+same name.
