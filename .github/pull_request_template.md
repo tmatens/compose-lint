@@ -62,6 +62,15 @@ Closes #
      release carries the warning and which enforces it. No test asks this
      for a new cause under a condition that is already listed. -->
 
+**Does this print text from a linted file in a new way, or write a file somewhere new?**
+
+<!-- A new format, a new subcommand, a report sent to a new place, a file
+     written to a path nothing wrote before. "No" is the usual answer. If
+     yes: add a Surface to tests/test_output_surfaces.py so it runs against
+     every entry in tests/_hostile.py, and say here where a file can land.
+     The test for unclassified options and stdout writers catches the first
+     half when it is forgotten; nothing catches the second. -->
+
 **Does this fix a security defect?**
 
 <!-- If it breaks one of the properties in docs/SECURITY-EXPECTATIONS.md
