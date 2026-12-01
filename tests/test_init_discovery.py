@@ -446,5 +446,7 @@ def test_in_process_a_list_starting_elsewhere_stops(
     code, err = _main(repo, monkeypatch, capsys)
 
     assert code == 2
-    assert "init found sub/base.yml, which is not in the current directory" in err
+    # The file is named with the platform's separator, the directory with `/`.
+    assert "base.yml, which is not in the current directory" in err
+    assert "written in sub/." in err
     assert not (repo / "sub" / ".compose-lint.yml").exists()
