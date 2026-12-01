@@ -9,8 +9,8 @@ file: a ``privileged: true`` supplied through it deployed, and the run passed
 with nothing said.
 
 Reporting it as a coverage gap turns a run that passed into one that exits 2,
-so it is announced first (ADR-036): an ``unread_input`` warning in this
-release that changes no exit code, a gap in 1.10.0.
+so it is announced first (ADR-036): an ``unread_input`` warning in 1.9.1 and
+1.10.0 that changes no exit code, a gap in 1.11.0.
 
 The last test asks Compose itself, where one is installed, and holds the
 rule that found this: if Compose uses a file, compose-lint grades it or says

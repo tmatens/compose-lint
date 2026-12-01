@@ -95,8 +95,11 @@ class AnnouncedGap(str):
     """
 
 
-# The release that enforces what this one announces.
-ENFORCED_IN = "1.10.0"
+# The release that enforces what this one announces. 1.9.1 carried the
+# warnings first and named 1.10.0. It moved one release later so the warnings
+# are out for a full release before an exit code changes; a later date only
+# delays a tightening (#1424).
+ENFORCED_IN = "1.11.0"
 
 
 def announced(message: str) -> AnnouncedGap:

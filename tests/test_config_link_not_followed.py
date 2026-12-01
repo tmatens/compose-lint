@@ -7,7 +7,7 @@ severities in the file someone committed, with nothing saying so (#1399). A
 config that is a directory, or cannot be opened, has always been an error.
 
 Making this one an error turns a run that passed into one that exits 2, so
-it is announced first: a warning in this release, an error in 1.10.0
+it is announced first: a warning in 1.9.1 and 1.10.0, an error in 1.11.0
 (``docs/RELEASING.md``). ``--strict-config`` already makes it one.
 """
 

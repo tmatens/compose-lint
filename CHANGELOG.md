@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The two changes 1.9.1 announced for 1.10.0 are enforced in 1.11.0
+  instead.** 1.9.1 began warning about a `.env` or an override that is a
+  named pipe, and about a config that is a link leading nowhere, and said
+  1.10.0 would turn the first into a coverage gap and the second into an
+  error. Both stay warnings in this release, so they are out for a full
+  release before any exit code changes, and the warnings now name 1.11.0.
+  Nothing that passes today fails sooner than 1.9.1 said it would
+  ([#1424](https://github.com/tmatens/compose-lint/issues/1424)).
 - **The CLI reference says how to run the Docker image when it has to write,
   or read above the project.** `fix --apply`, `init` and `check --output`
   stop with `Permission denied` under the README's `docker run` form, because
