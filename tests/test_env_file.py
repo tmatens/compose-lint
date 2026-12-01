@@ -485,10 +485,14 @@ def test_an_escaped_quote_does_not_close_a_double_quoted_value() -> None:
     assert parsed.values["B"] == "v"
 
 
-def test_a_single_quoted_value_takes_no_escapes() -> None:
-    """godotenv treats a single-quoted body as literal, so the first quote closes."""
+def test_a_backslash_keeps_a_single_quote_open() -> None:
+    """Measured on Compose 5.8.1, which refuses this file as unterminated.
+
+    This test once held the opposite, that the first ``'`` closes whatever
+    precedes it. ``K='a\\'b'`` ships ``a'b``, so it does not.
+    """
     parsed = parse_env("A='a\\'\nB=v\n", wanted=None)
-    assert parsed.values["B"] == "v"
+    assert "B" not in parsed.values
 
 
 def test_an_unterminated_quote_consumes_the_rest_of_the_file() -> None:

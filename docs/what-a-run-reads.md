@@ -131,6 +131,18 @@ references resolve to what it supplies — `volumes: ["${MOUNT}:/data"]` with
 `MOUNT=/var/run/docker.sock` is graded as the control-socket mount it
 deploys. `--no-env` ignores env files entirely.
 
+Usually the `.env` that holds the list and the first file are in the same
+directory. When the list starts in another one (`COMPOSE_FILE=docker/base.yml`
+in `./.env`), Compose has already read `./.env` to find the list, so what it
+sets is in force: it wins over `docker/.env`, which fills in only the names
+`./.env` leaves unset. compose-lint reads both the same way, and the header
+names both. Relative paths still resolve from the first file's directory.
+
+A line of `.env` is read as Compose reads it. A quoted value ends at its
+closing quote, so `PORT="8080" # public` is `8080`; what follows on the line
+is a comment or a statement of its own. A key may end in a colon in place of
+the equals sign: `PORT: 8080` is `PORT=8080`.
+
 Two limits are deliberate:
 
 - **A `.env` value never fills in a value under `environment:`.** That is

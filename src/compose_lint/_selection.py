@@ -163,6 +163,12 @@ class DocumentGroup:
     # "because Compose merges it automatically", which is exactly the sentence
     # that was false when a COMPOSE_FILE was in play.
     reason: MergeReason = MergeReason.OVERRIDE
+    # The directory whose `.env` chose these documents with `COMPOSE_FILE`,
+    # when one did. Compose reads that `.env` to find the list, and what it
+    # sets then wins over the `.env` beside the first file, which only fills
+    # in the names it leaves unset (measured on Compose 5.8.1). The two are
+    # the same directory unless the list starts in another one.
+    env_dir: str | None = None
 
     @property
     def selected_by_env(self) -> bool:
@@ -331,11 +337,19 @@ def _plan_discovered(
     env_file = env_file_for(directory, read_env_files=read_env_files)
     env_files = (env_file,) if env_file else ()
     if selected is not None:
+        beside = _env_beside_first(selected[0], directory, read_env_files)
         return Selection(
-            groups=(DocumentGroup(selected[0], tuple(selected[1:]), MergeReason.ENV),),
+            groups=(
+                DocumentGroup(
+                    selected[0],
+                    tuple(selected[1:]),
+                    MergeReason.ENV,
+                    env_dir=str(directory),
+                ),
+            ),
             consumed=frozenset(_key(path) for path in selected[1:]),
             notes=tuple(notes),
-            env_files=env_files,
+            env_files=(*env_files, *beside),
             gaps=tuple(gaps),
         )
     discovered = []
@@ -395,7 +409,15 @@ def _plan_named(
             # The project the .env describes contains this file, so grade the
             # project. Merge order is COMPOSE_FILE's, not the order the paths
             # happened to arrive in.
-            group = DocumentGroup(selected[0], tuple(selected[1:]), MergeReason.ENV)
+            group = DocumentGroup(
+                selected[0],
+                tuple(selected[1:]),
+                MergeReason.ENV,
+                env_dir=str(directory),
+            )
+            for beside in _env_beside_first(selected[0], directory, read_env_files):
+                if beside not in env_files:
+                    env_files.append(beside)
         else:
             # ADR-026 §4: the named file is not in the project's own list, so
             # something disagrees. Grade what was asked for, and say so rather
@@ -558,6 +580,24 @@ def _unreadable_env(directory: Path) -> list[tuple[str, str]]:
     if isinstance(failure, AnnouncedGap):
         message = announced(message)
     return [(str(directory / ENV_FILENAME), message)]
+
+
+def _env_beside_first(
+    first: str, selecting: Path, read_env_files: bool
+) -> tuple[str, ...]:
+    """The ``.env`` beside a list's first file, when the list sits elsewhere.
+
+    It is read for the names the selecting ``.env`` leaves unset, so the
+    header names it too (ADR-026 section 5).
+    """
+    project = Path(first).parent
+    if _key(str(project)) == _key(str(selecting)):
+        return ()
+    try:
+        found = env_file_for(project, read_env_files=read_env_files)
+    except UnusablePathError:
+        return ()
+    return (found,) if found else ()
 
 
 def env_file_for(directory: Path, *, read_env_files: bool) -> str | None:

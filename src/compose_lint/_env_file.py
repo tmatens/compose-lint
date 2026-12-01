@@ -7,6 +7,11 @@ choosing which documents get loaded at all. compose-lint reads it for the same
 two reasons, under [ADR-026](../../docs/adr/026-read-the-sibling-env-file.md):
 *use files as Docker Compose would, when run in that file's directory.*
 
+One case has two of them. A ``COMPOSE_FILE`` list whose first file is in
+another directory was found in the ``.env`` of the directory the run is in,
+and Compose applies that file's values ahead of the project directory's
+(:func:`compose_lint.parser._selecting_layers`).
+
 Every rule below was derived from ``docker compose config`` (Compose 5.4.0,
 client-side, no daemon) rather than from the format's prose, because the
 ``.env`` grammar is godotenv's and is nowhere normatively specified for
@@ -22,6 +27,10 @@ written                     Compose ships               note
 ``K='v w'``                 ``v w``                     quotes stripped
 ``K=v # trail``             ``v``                       unquoted: comment
 ``K="v # trail"``           ``v # trail``               quoted: literal
+``K="v" # trail``           ``v``                       ends at the quote
+``K="v" M=w``               ``v``, and ``M`` is ``w``   the rest is a statement
+``K: v``                    ``v``                       ``:`` ends a key too
+``K='a\\'b'``                ``a'b``                     single: ``\\'`` only
 ``K=``                      empty
 ``K``                       *the environment's value*   key with no ``=``
 ``K=a=b``                   ``a=b``                     first ``=`` splits
@@ -388,24 +397,44 @@ def _split_env_lines(text: str) -> list[str]:
     return text.split("\n")
 
 
-def _closing_quote(value: str, quote: str) -> bool:
-    """Whether ``value`` — which opens with ``quote`` — also closes it.
+def _quote_end(value: str, quote: str) -> int | None:
+    """Where the quote ``value`` opens with is closed, or None when it is not.
 
-    A backslash escapes the next character inside a double-quoted value, so
-    ``"a\\"b"`` is one value rather than two. Single quotes take no escapes
-    (godotenv, and Compose 5.4.0, treat the body as literal), so the first
-    ``'`` closes it.
+    A backslash takes the next character with it, in either kind of quote,
+    so ``"a\\"b"`` and ``'a\\'b'`` are each one value and a quote after two
+    backslashes does close. Measured on Compose 5.8.1: ``'a\\'b'`` ships
+    ``a'b``, ``'a\\\\'`` ships ``a\\\\``, and ``'a\\'`` on a line of its own is
+    refused as unterminated.
     """
     index = 1
     while index < len(value):
         char = value[index]
-        if quote == '"' and char == "\\":
+        if char == "\\":
             index += 2
             continue
         if char == quote:
-            return True
+            return index
         index += 1
-    return False
+    return None
+
+
+def _closing_quote(value: str, quote: str) -> bool:
+    """Whether ``value`` — which opens with ``quote`` — also closes it."""
+    return _quote_end(value, quote) is not None
+
+
+def _split_key(statement: str) -> tuple[str, str, str]:
+    """``statement`` at its first ``=`` or ``:``, as ``str.partition`` returns.
+
+    godotenv, and so Compose, ends a key at either: ``K: v`` is ``K=v``
+    (measured on Compose 5.8.1, where ``K:=a`` is ``=a`` and ``K=:a`` is
+    ``:a``). Reading only ``=`` left a value written the YAML way unset, with
+    the line skipped as malformed, so what it supplied was graded as absent.
+    """
+    for index, char in enumerate(statement):
+        if char in "=:":
+            return statement[:index], char, statement[index + 1 :]
+    return statement, "", ""
 
 
 def _join_multiline_values(lines: list[str]) -> list[tuple[int, str]]:
@@ -437,7 +466,7 @@ def _join_multiline_values(lines: list[str]) -> list[tuple[int, str]]:
         number = index + 1
         line = lines[index]
         stripped = _EXPORT_RE.sub("", line.strip())
-        _key, separator, value = stripped.partition("=")
+        _key, separator, value = _split_key(stripped)
         value = value.strip()
         quote = value[:1]
         if separator and quote in ('"', "'") and not _closing_quote(value, quote):
@@ -499,30 +528,71 @@ def _scan(text: str, *, raw: bool = False) -> tuple[list[_Entry], list[int]]:
                 continue
             entries.append(_Entry(key=key, raw=value, expands=False, line=number))
             continue
-        stripped = _EXPORT_RE.sub("", stripped)
-        key, separator, value = stripped.partition("=")
-        key = key.strip()
-        if not _KEY_RE.match(key):
-            # Compose refuses the whole file here; see the module docstring for
-            # why this does not.
-            skipped.append(number)
-            continue
-        if not separator:
-            entries.append(
-                _Entry(key=key, raw="", expands=False, bare=True, line=number)
-            )
-            continue
-        entries.append(_entry(key, value.strip(), number))
+        # A quoted value ends at its closing quote, and what follows it on
+        # the line is read as a statement of its own, so one line can hold
+        # more than one. Each is handled here in turn.
+        statement: str | None = stripped
+        while statement:
+            if statement.startswith("#"):
+                break
+            statement = _EXPORT_RE.sub("", statement)
+            key, separator, value = _split_key(statement)
+            key = key.strip()
+            if not _KEY_RE.match(key):
+                # Compose refuses the whole file here; see the module
+                # docstring for why this does not.
+                skipped.append(number)
+                break
+            if not separator:
+                entries.append(
+                    _Entry(key=key, raw="", expands=False, bare=True, line=number)
+                )
+                break
+            entry, statement = _entry(key, value.strip(), number)
+            entries.append(entry)
     return entries, skipped
 
 
-def _entry(key: str, raw: str, line: int = 0) -> _Entry:
-    """Build one entry, applying the quoting rules for its style."""
-    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return _Entry(key=key, raw=raw[1:-1], expands=False, line=line)
-    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
-        return _Entry(key=key, raw=_unescape(raw[1:-1]), expands=True, line=line)
-    return _Entry(key=key, raw=_strip_unquoted_comment(raw), expands=True, line=line)
+def _entry(key: str, raw: str, line: int = 0) -> tuple[_Entry, str | None]:
+    """Build one entry by its quoting style, and return what follows it.
+
+    A quoted value is the text up to its closing quote. godotenv, and so
+    Compose, reads the rest of the line as the next statement: a comment
+    (``K="v" # note``), or another assignment, or a bare key (measured on
+    Compose 5.8.1, where ``K="a"b`` and ``K="a" # c "d"`` both ship ``a``).
+    The quotes used to count only when the value also *ended* with one, so
+    ``K="true" # note`` shipped ``"true"``, quotes and all, and a rule looking
+    for ``true`` did not find it.
+    """
+    quote = raw[:1]
+    end = _quote_end(raw, quote) if quote in ("'", '"') else None
+    if end is None:
+        unquoted = _strip_unquoted_comment(raw)
+        return _Entry(key=key, raw=unquoted, expands=True, line=line), None
+    body, rest = raw[1:end], raw[end + 1 :].strip()
+    if quote == "'":
+        entry = _Entry(key=key, raw=_single_quoted(body), expands=False, line=line)
+    else:
+        entry = _Entry(key=key, raw=_unescape(body), expands=True, line=line)
+    return entry, rest or None
+
+
+def _single_quoted(body: str) -> str:
+    r"""A single-quoted body as written, except that ``\'`` is a quote.
+
+    Nothing else is an escape there: ``\n`` and ``\\`` stay as they are.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(body):
+        if body[index] == "\\" and index + 1 < len(body):
+            following = body[index + 1]
+            out.append("'" if following == "'" else body[index] + following)
+            index += 2
+            continue
+        out.append(body[index])
+        index += 1
+    return "".join(out)
 
 
 def _unescape(value: str) -> str:
