@@ -174,6 +174,47 @@ still carries the color codes, and every line ends in CRLF. `-e FORCE_COLOR=1`
 is the other way to get color from the image. It colors the text report
 wherever it goes, a file or a pipe included, and leaves `--format json` alone.
 
+## Running from the Docker image
+
+The image runs as UID 65532 with `/src` as its working directory, and it sees
+only what you mount. Three things follow from that.
+
+**Mount the directory, not the file.** The config and the files beside the
+Compose file have to be inside the mount. See
+[Configuration](configuration.md) for what a file-only mount leaves out.
+
+**Add `--user` for anything that writes.** `fix --apply`, `init` and
+`check --output` write into the mounted directory, and UID 65532 usually may
+not. The run stops with `Permission denied` and writes nothing. On Linux, run
+the container as yourself:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/src" \
+  composelint/compose-lint fix --apply
+```
+
+Linting needs no `--user`, and a read-only mount (`:ro`) is enough for it. The
+exception is a project directory that other users may not read or search, for
+example one with mode `700`: the image's user cannot open it, so pass `--user`
+there as well.
+
+**Mount the repository root when a project reaches above itself.** A Compose
+file in `app/` that uses `extends:`, `include:` or `env_file:` to name
+`../shared/...` needs that directory in the container. With only `app/`
+mounted, the reference is outside everything compose-lint can see, and the
+message says it resolves outside the repository. For `extends:` and `include:`
+that is a coverage gap and the run exits 2. For `env_file:` it is a note, and
+the rules that read the file's keys are not evaluated for it. Mount the root
+and set the working directory:
+
+```bash
+docker run --rm -v "$(pwd):/src" -w /src/app composelint/compose-lint
+```
+
+Paths on the command line are paths inside the container, so name files
+relative to the working directory or under `/src`, not by their path on the
+host.
+
 ## Pager
 
 `--explain` pages its rule doc through `less -RFX` when stdout is a terminal
