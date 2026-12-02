@@ -50,7 +50,6 @@ from compose_lint._service_env import project_relative
 from compose_lint._units import container_specs, count_units
 from compose_lint._yaml_error import describe_yaml_error, guard_scalar_constructors
 from compose_lint.config import KNOWN_TOP_LEVEL_KEYS
-from compose_lint.models import AnnouncedGap, announced
 from compose_lint.rules._interpolation import (
     exceeds_limits,
     reference_names,
@@ -3083,11 +3082,10 @@ def _unread_env_gap(
         )
     except ValueError:  # pragma: no cover - env_dirs never leave the root
         shown = directory / ENV_FILENAME
-    message = (
+    return (
         f"'{shown.as_posix()}' was not read because {failure}, so the values "
         "it supplies to the documents beside it were not graded."
     )
-    return announced(message) if isinstance(failure, AnnouncedGap) else message
 
 
 def _under(directory: Path, root: Path) -> tuple[str, ...]:

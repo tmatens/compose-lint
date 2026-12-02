@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A `.env` or an override that is a named pipe is a coverage gap (exit
+  2).** 1.9.1 and 1.10.0 announced this with a warning. Compose opens a
+  named pipe where it expects the project's `.env`, an included file's own
+  `.env` or `compose.override.yml`, and deploys what it reads from it.
+  compose-lint does not read a pipe, so what the pipe supplies is not
+  graded. A run with one now exits 2 and reports a `coverage_gap` error, as
+  for any other part of a stack it could not see. `--allow-partial-coverage`
+  accepts it, and `--no-env` reads no `.env` at all. `fix` and `init`
+  report the gap without failing on it
+  ([Compatibility](docs/compatibility.md#coverage-gaps-are-not-findings),
+  #1424).
+- **A config that is a link leading nowhere is an error (exit 2).** 1.9.1
+  and 1.10.0 announced this with a warning. A `.compose-lint.yml` or
+  `.compose-lint.yaml` that is a symbolic link to itself, to a loop, or to a
+  missing target cannot be read, so none of its suppressions or severities
+  are in force. The run now stops and names the link instead of going on
+  without the config. The other spelling, or a config in the run directory,
+  is not used in its place (#1424).
 - **The Docker image is built from Wolfi packages and ships Python 3.15.**
   It used to run on a distroless Debian base with Python 3.13. It now has
   no base image: the final stage is `FROM scratch`, holding only the

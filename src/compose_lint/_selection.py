@@ -60,7 +60,6 @@ from compose_lint._safe_read import (
     out_of_reach,
     status,
 )
-from compose_lint.models import AnnouncedGap, announced
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -525,10 +524,8 @@ def _with_override(
         if pipe is not None:
             gap: tuple[str, str] = (
                 str(pipe),
-                announced(
-                    f"not merged because {PIPE_REASON}, so what Compose "
-                    "merges from it was not graded."
-                ),
+                f"not merged because {PIPE_REASON}, so what Compose "
+                "merges from it was not graded.",
             )
             if gap not in gaps:
                 gaps.append(gap)
@@ -577,8 +574,6 @@ def _unreadable_env(directory: Path) -> list[tuple[str, str]]:
         "documents and supplied no values. Compose reads it anyway, so any "
         "value it sets was not graded."
     )
-    if isinstance(failure, AnnouncedGap):
-        message = announced(message)
     return [(str(directory / ENV_FILENAME), message)]
 
 

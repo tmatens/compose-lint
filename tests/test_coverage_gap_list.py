@@ -40,6 +40,7 @@ PINNED = (
     "An `include:` entry's `env_file:` that could not be read",
     "A refused `COMPOSE_FILE` list",
     "A Compose file or `compose.override.yml` that is a symlink out of reach",
+    "A `.env` or `compose.override.yml` that is a named pipe",
     "A document that reaches the 20,000-findings limit",
     "A value too long or too deep to interpolate",
     "A document whose interpolation would add more than 8 MiB",

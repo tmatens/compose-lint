@@ -115,7 +115,6 @@ from compose_lint._safe_read import (
     read_text_bounded,
     status,
 )
-from compose_lint.models import AnnouncedGap
 from compose_lint.rules._interpolation import _default_of, _matching_brace
 
 if TYPE_CHECKING:
@@ -295,10 +294,10 @@ def env_read_failure(directory: Path, *, within: Path | None = None) -> str | No
     if stat.S_ISFIFO(info.st_mode):
         # Compose opens a named pipe and deploys what it reads from it
         # (measured on 5.5.0 and 5.8.1). Reading one here would consume it
-        # and can block forever, so it is not read, and until now that was
-        # silent: the run passed as if there were no `.env`. Announced for a
-        # release before it is a gap; see `AnnouncedGap`.
-        return AnnouncedGap(PIPE_REASON)
+        # and can block forever, so it is not read. Until 1.9.0 that was
+        # silent: the run passed as if there were no `.env`. 1.9.1 and
+        # 1.10.0 warned, and from 1.11.0 it is a gap.
+        return PIPE_REASON
     if not stat.S_ISREG(info.st_mode):
         # A directory, or a link to one. Compose ignores it too.
         return None

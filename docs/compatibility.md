@@ -201,6 +201,11 @@ the repository, or into its `.git` directory, which is never read.
   reach**, whether it was discovered or named on the command line. One named
   with `-f` stops its whole project, so nothing in that project is graded
   ([ADR-044](adr/044-name-a-project-with-f.md)).
+- **A `.env` or `compose.override.yml` that is a named pipe**, or a link to
+  one: the project's `.env`, an included file's own `.env`, or the override
+  Compose merges on its own. Compose opens the pipe and deploys what it reads
+  from it. compose-lint reads regular files only, since reading a pipe
+  consumes it and can block forever, so what the pipe supplies is not graded.
 - **A document that reaches the 20,000-findings limit**: grading stops there.
   The findings graded before the stop are still reported.
 - **A value too long or too deep to interpolate**: one carrying `${...}`
@@ -243,15 +248,12 @@ document the tool never called insecure. So, post-1.0:
   surface findings that were previously invisible, and that is the
   new-findings class above.
 
-One condition is on that runway now. A project's `.env`, an included file's
-own `.env`, or a `compose.override.yml` that is a **named pipe**, or a link to
-one, is opened by Compose, which deploys what it reads from it. compose-lint
-reads regular files only, since reading a pipe consumes it and can block
-forever, and it treated the pipe as an absent file with nothing said. From
-the release after 1.9.0 it is an `unread_input` warning that names the file
-and changes no exit code. From 1.11.0 it is a coverage gap and exits 2. (1.9.1
-named 1.10.0 for that. It moved one release later so the warning is out for a
-full release first.)
+The named pipe condition in the list above came in on that runway. Until
+1.9.0 compose-lint treated the pipe as an absent file with nothing said. 1.9.1
+and 1.10.0 reported it as an `unread_input` warning that named the file and
+changed no exit code. From 1.11.0 it is a coverage gap and exits 2. (1.9.1
+named 1.10.0 for that. It moved one release later so the warning was out for
+a full release first.) No condition is on the runway now.
 
 Neither is a change to the exit-code contract: `0` / `1` / `2` keep their
 meanings and no code is added. The reasoning is recorded in

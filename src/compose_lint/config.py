@@ -22,7 +22,7 @@ from compose_lint._safe_read import (
 )
 from compose_lint._scalar import as_scalar_text
 from compose_lint._yaml_error import describe_yaml_error, guard_scalar_constructors
-from compose_lint.models import ENFORCED_IN, Severity
+from compose_lint.models import Severity
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -398,17 +398,14 @@ def _read_raw_config(
         try:
             for directory in config_search_dirs(start):
                 for link in _unfollowable_in(directory):
-                    # Announced before it is enforced: a run that passed
-                    # would start exiting 2 (docs/RELEASING.md, the row for
-                    # a refusal Compose does not share).
-                    # diag: config-link-not-followed
-                    _warn(
+                    # 1.9.1 and 1.10.0 warned and said 1.11.0 would refuse
+                    # it (docs/RELEASING.md, the row for a refusal Compose
+                    # does not share).
+                    raise ConfigError(
                         f"config: {link.as_posix()} is a symbolic link that "
                         "cannot be followed (it loops, or its target is "
                         "missing), so it was not read and nothing in it is "
-                        f"in force. compose-lint {ENFORCED_IN} makes this an "
-                        "error.",
-                        strict,
+                        "in force."
                     )
                 present = _present_in(directory)
                 if present:

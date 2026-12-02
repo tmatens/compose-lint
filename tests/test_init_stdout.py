@@ -303,7 +303,7 @@ def test_an_unread_env_file_note_stays_on_stderr(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs mkfifo")
-def test_an_announced_gap_stays_on_stderr(tmp_path: Path) -> None:
+def test_a_named_pipe_gap_stays_on_stderr(tmp_path: Path) -> None:
     project = _project(tmp_path)
     os.mkfifo(project / ".env")
 
