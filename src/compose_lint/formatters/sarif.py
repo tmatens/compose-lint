@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+import os
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
+from urllib.parse import quote, quote_from_bytes
 
 from compose_lint import __version__
 from compose_lint._env_quote import quote as quote_env_values
@@ -53,13 +54,35 @@ _RULE_DOCS_URL = "https://tmatens.github.io/compose-lint/rules/"
 _URI_BASE_ID = "SRCROOT"
 
 
+def _file_uri(path: PurePath) -> str:
+    """An absolute path as a ``file:`` URI, as ``Path.as_uri`` writes it.
+
+    Not ``Path.as_uri`` itself: from Python 3.14 that imports
+    ``urllib.request``, which loads ``http.client``, ``socket`` and ``ssl``
+    into a process that never opens a connection. This is the construction
+    ``as_uri`` used through 3.13, and needs ``urllib.parse`` alone. A name
+    byte that is not UTF-8 is percent-encoded as the byte on disk.
+    """
+    drive = path.drive
+    posix = path.as_posix()
+    if len(drive) == 2 and drive[1] == ":":
+        # A Windows drive letter: file:///C:/dir/file
+        prefix, rest = "file:///" + drive, posix[2:]
+    elif drive:
+        # A UNC share: file://host/share/file
+        prefix, rest = "file:", posix
+    else:
+        prefix, rest = "file://", posix
+    return prefix + quote_from_bytes(os.fsencode(rest))
+
+
 def _working_dir_uri() -> str:
     """The current working directory as a ``file:`` URI with a trailing slash.
 
     A base URI for relative-reference resolution must end in ``/`` (RFC 3986
-    §5.3); ``Path.as_uri`` percent-encodes any spaces/Unicode in the path.
+    §5.3); :func:`_file_uri` percent-encodes any spaces/Unicode in the path.
     """
-    return Path.cwd().as_uri() + "/"
+    return _file_uri(Path.cwd()) + "/"
 
 
 def _artifact_location(filepath: str) -> dict[str, Any]:
@@ -81,12 +104,12 @@ def _artifact_location(filepath: str) -> dict[str, Any]:
     if not is_outside(reported):
         # A name byte that is not UTF-8 reaches here as a lone surrogate, which
         # a strict encode refuses. Percent-encoding the original byte names the
-        # file that is actually on disk, as `as_uri()` below already does.
+        # file that is actually on disk, as `_file_uri` below already does.
         return {
             "uri": quote(reported, errors="surrogateescape"),
             "uriBaseId": _URI_BASE_ID,
         }
-    return {"uri": Path(reported).as_uri()}
+    return {"uri": _file_uri(Path(reported))}
 
 
 def _physical_location(filepath: str, line: int | None) -> dict[str, Any]:
