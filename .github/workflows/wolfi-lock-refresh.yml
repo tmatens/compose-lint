@@ -1,0 +1,146 @@
+name: Wolfi lock refresh
+
+# Opens the pull request that moves docker/wolfi-runtime.lock and
+# docker/wolfi-build.lock, the Wolfi package versions the Docker image is
+# built from (ADR-045). Renovate has no datasource for an apk repository,
+# so nothing else moves them, and a lock nobody moves stops receiving the
+# fixes Wolfi publishes.
+#
+# Each package moves to its newest build that is at least 72 hours old, the
+# same wait every other automatic update here serves. The age is the build
+# time in the repository index apk verified against the committed signing
+# key; docker/wolfi-resolve applies it and never moves a package backwards.
+# When no set of builds that old fits together, the run changes nothing and
+# the next one tries again. A fix needed sooner is taken by hand with
+# scripts/wolfi-lock.sh, which has no wait.
+#
+# The review is CI on the pull request: `docker-smoke` builds the image
+# from the new locks on amd64 and arm64 and runs it. The job arms
+# auto-merge, so a green pull request lands on its own.
+#
+# One branch, rebuilt from main on every run, so there is at most one open
+# refresh and it never conflicts with main.
+#
+# The pull request also updates CHANGELOG.md: release-prep.yml refuses a
+# release whose [Unreleased] does not name the runtime lock that ships, and
+# scripts/wolfi_lock_bump.py keeps that entry current.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * *"
+
+permissions: {}
+
+concurrency:
+  group: wolfi-lock-refresh
+  cancel-in-progress: false
+
+env:
+  BRANCH: automation/wolfi-lock-refresh
+  MIN_AGE_HOURS: "72"
+
+jobs:
+  refresh:
+    name: Move the Wolfi locks to aged builds
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      # The scheduled-failure report at the end of the job.
+      issues: write
+    steps:
+      # The PAT, not the default token: a push by github-actions[bot] starts
+      # no workflows, so the pull request would open with no CI and never
+      # merge. Without the secret the push still happens and the summary
+      # says a person has to close and reopen the pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: true
+          token: ${{ secrets.MARKETPLACE_SMOKE_PAT || github.token }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Resolve aged builds
+        id: resolve
+        run: |
+          set -euo pipefail
+          rc=0
+          scripts/wolfi-lock.sh --min-age-hours "${MIN_AGE_HOURS}" || rc=$?
+          if [ "${rc}" -eq 3 ]; then
+            echo "::notice::No set of builds at least ${MIN_AGE_HOURS} hours old fits together today; nothing changed."
+            git checkout -- docker/
+          elif [ "${rc}" -ne 0 ]; then
+            echo "::error::wolfi-lock.sh exit ${rc}"
+            exit "${rc}"
+          fi
+
+      - name: Update the changelog and summarise
+        id: bump
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 scripts/wolfi_lock_bump.py --since HEAD --github-output "${GITHUB_OUTPUT}" || rc=$?
+          if [ "${rc}" -gt 1 ]; then
+            echo "::error::wolfi_lock_bump.py exit ${rc}"
+            exit "${rc}"
+          fi
+          echo "changed=${rc}" >> "${GITHUB_OUTPUT}"
+
+      - name: Commit, push, open or update the pull request
+        id: pr
+        if: steps.bump.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT || github.token }}
+          SUMMARY: ${{ steps.bump.outputs.summary }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Refresh the Wolfi package locks"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${BRANCH}"
+          git add docker/wolfi-runtime.lock docker/wolfi-build.lock CHANGELOG.md
+          git commit --signoff -m "${title}" -m "Opened by wolfi-lock-refresh.yml (${RUN_URL}).
+          Each package moves to its newest build at least ${MIN_AGE_HOURS} hours old.
+          The Docker smokes on this pull request build the image from these
+          locks and are the review."
+          git push --force -u origin "${BRANCH}"
+
+          {
+            echo "**Automated lock refresh.** Opened by [wolfi-lock-refresh.yml](${RUN_URL}); see \`docs/CI.md\`."
+            echo
+            echo "Each package below moves to its newest build that is at least ${MIN_AGE_HOURS} hours old. No package moves backwards."
+            echo
+            echo "${SUMMARY}"
+            echo
+            echo "**The review is CI on this pull request.** \`docker-smoke\` builds the image from these locks on amd64 and arm64 and runs it. Auto-merge is armed, so a green run lands on its own. A red run stays open, and the next scheduled run rebuilds this branch from main."
+          } > "${RUNNER_TEMP}/pr-body.md"
+
+          number="$(gh pr list --state open --head "${BRANCH}" --json number --jq '.[0].number // empty')"
+          if [ -n "${number}" ]; then
+            gh pr edit "${number}" --title "${title}" --body-file "${RUNNER_TEMP}/pr-body.md"
+          else
+            gh pr create --base main --head "${BRANCH}" --title "${title}" \
+              --body-file "${RUNNER_TEMP}/pr-body.md"
+            number="$(gh pr list --state open --head "${BRANCH}" --json number --jq '.[0].number')"
+          fi
+          echo "number=${number}" >> "${GITHUB_OUTPUT}"
+
+      # PAT-only, as the action explains: a merge on the default token's
+      # behalf would start none of main's push workflows.
+      - name: Arm auto-merge on the refresh
+        if: steps.bump.outputs.changed == '1'
+        uses: $/.github/actions/arm-auto-merge
+        with:
+          pull-request: ${{ steps.pr.outputs.number }}
+          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          note: Merge the lock refresh by hand once ci-ok is green.
+
+      - name: Report scheduled failure as issue
+        if: failure() && github.event_name == 'schedule'
+        uses: $/.github/actions/report-scheduled-failure
+        with:
+          note: The Wolfi lock refresh did not complete, so the Docker image's packages stay where they are until this is fixed.

@@ -23,7 +23,7 @@ exists. The tables below say where each one runs.
 | `smoke_fix_roundtrip.py` | Runs `compose-lint fix --apply` end to end and checks the file it writes. | `ci.yml` |
 | `validate_rule_premises.py` | Starts a short container per rule to confirm the behavior the rule warns about is real. | `ci.yml` |
 | `verify-dockerfile-digests.sh` | Fails if a pinned base image digest is a single-architecture manifest. Reads registry headers, pulls nothing. | `ci.yml` |
-| `wolfi-lock.sh` | Regenerates `docker/wolfi-runtime.lock` and `docker/wolfi-build.lock`, the Wolfi package versions the Dockerfile installs, from the Dockerfile's `lock` target. | Local |
+| `wolfi-lock.sh` | Regenerates `docker/wolfi-runtime.lock` and `docker/wolfi-build.lock`, the Wolfi package versions the Dockerfile installs, from the Dockerfile's `lock` target. `--min-age-hours N` takes builds at least that old. | Local, `wolfi-lock-refresh.yml` |
 | `check_changelog_unreleased.py` | Validates the shape of the `[Unreleased]` section of `CHANGELOG.md`. | `ci.yml`, `release-prep.yml` |
 | `verify_sarif_ingestion.py` | Confirms GitHub code scanning ingested an uploaded SARIF file and produced alerts. | `sarif-ingestion.yml` |
 
@@ -44,6 +44,7 @@ exists. The tables below say where each one runs.
 | `compose_spec_watch.py` | Compares the Compose Specification's schema with `compose_spec_keys.json` and opens an issue when Compose adds a key. | `compose-spec-watch.yml` |
 | `forgejo_smoke.py` | Runs the snippet from `docs/forgejo.md` against a throwaway Forgejo and runner (`forgejo_smoke/`). | `forgejo-smoke.yml` |
 | `forgejo_smoke_bump.py` | Moves that harness to the newest Forgejo and runner releases. | `forgejo-smoke-bump.yml` |
+| `wolfi_lock_bump.py` | After a lock refresh, makes the changelog name the new runtime lock and prints the packages that moved. | `wolfi-lock-refresh.yml` |
 
 ## Docs site
 

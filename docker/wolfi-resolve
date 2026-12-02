@@ -1,0 +1,102 @@
+#!/bin/sh
+# Resolve the Wolfi package versions for the two roots and write the locks.
+#
+# Usage: wolfi-resolve MIN_AGE_HOURS
+#
+# Writes /lock/wolfi-runtime.lock, /lock/wolfi-build.lock and /lock/status.
+#
+# With MIN_AGE_HOURS=0 each lock is what apk resolves today: the newest
+# build of every package.
+#
+# With a waiting period, each package is pinned to its newest build that is
+# at least that old, by the build time in the repository index. apk first
+# resolves the newest set, which gives the package names; each name is then
+# pinned to an aged build, or kept at the build already locked when that is
+# newer, and the set is installed again, so apk checks that
+# the aged builds still satisfy each other. When they do not (a package too
+# new to have an aged build, or one that needs a newer neighbour), nothing
+# is written but /lock/status, which says so, and the next run tries again.
+#
+# The index is read from apk's own cache, so it is the copy apk verified
+# against the committed signing key.
+set -eu
+
+min_age_hours="$1"
+repo=https://packages.wolfi.dev/os
+
+names() {
+    awk -F: '$1 == "P" { print $2 }' "$1/lib/apk/db/installed" | sort
+}
+
+lock() {
+    awk -F: '$1 == "P" { name = $2 } $1 == "V" { print name "=" $2 }' \
+        "$1/lib/apk/db/installed" > "$2"
+    sort -o "$2" "$2"
+}
+
+mkdir -p /lock /idx /newest/runtime /newest/build /aged/runtime /aged/build
+wolfi-add /newest/runtime wolfi-baselayout python-3.15
+wolfi-add /newest/build wolfi-baselayout busybox ca-certificates-bundle \
+    python-3.15 py3.15-pip
+
+if [ "${min_age_hours}" -eq 0 ]; then
+    lock /newest/runtime /lock/wolfi-runtime.lock
+    lock /newest/build /lock/wolfi-build.lock
+    echo ok > /lock/status
+    exit 0
+fi
+
+apk update --root /newest/runtime --keys-dir /wolfi/keys \
+    --repositories-file /dev/null --repository "${repo}" --cache-dir /idx
+tar -xzf /idx/APKINDEX.*.tar.gz -C /idx APKINDEX
+
+cutoff=$(( $(date +%s) - min_age_hours * 3600 ))
+# name=version of the newest build of each package no younger than the
+# cutoff, or the build already locked when that one is newer. A refresh
+# never moves a package backwards: a build taken by hand ahead of the
+# waiting period stays until an aged build passes it.
+cat /wolfi/current/*.lock 2>/dev/null | sort -u > /idx/current
+awk -v cutoff="${cutoff}" '
+    FNR == NR { split($0, kv, "="); current[kv[1]] = kv[2]; next }
+    { colon = index($0, ":"); key = substr($0, 1, colon - 1); value = substr($0, colon + 1) }
+    key == "P" { name = value }
+    key == "V" { version = value }
+    key == "t" { built = value + 0 }
+    $0 == "" {
+        if (name != "") {
+            if (built <= cutoff && built > best[name]) {
+                best[name] = built; pin[name] = version
+            }
+            if (current[name] == version) { held[name] = built }
+        }
+        name = ""; version = ""; built = 0
+    }
+    END {
+        for (n in pin) {
+            if (held[n] > best[n]) { pin[n] = current[n] }
+            print n "=" pin[n]
+        }
+        for (n in held) { if (!(n in pin)) print n "=" current[n] }
+    }
+' /idx/current /idx/APKINDEX > /idx/aged
+
+for root in runtime build; do
+    : > "/idx/${root}.pins"
+    for name in $(names "/newest/${root}"); do
+        pin=$(awk -F= -v name="${name}" '$1 == name' /idx/aged)
+        if [ -z "${pin}" ]; then
+            echo "no-aged-build ${name}" > /lock/status
+            exit 0
+        fi
+        echo "${pin}" >> "/idx/${root}.pins"
+    done
+    # shellcheck disable=SC2046
+    if ! wolfi-add "/aged/${root}" $(cat "/idx/${root}.pins"); then
+        echo "unsatisfiable ${root}" > /lock/status
+        exit 0
+    fi
+done
+
+lock /aged/runtime /lock/wolfi-runtime.lock
+lock /aged/build /lock/wolfi-build.lock
+echo ok > /lock/status

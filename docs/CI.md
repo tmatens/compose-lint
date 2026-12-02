@@ -20,6 +20,7 @@ per-channel publish contract see [`DISTRIBUTION.md`](DISTRIBUTION.md).
 | `marketplace-smoke.yml`   | Push to `main` touching the file + manual + weekly cron | Verifies the published action, pre-commit hook, and the `uvx`/`pipx run` one-shot forms end-to-end; after a release, re-records the README demos if their output changed |
 | `forgejo-smoke.yml`       | PRs + pushes to `main` touching the harness + manual + weekly cron | Runs the Forgejo guide's snippet on a live containerized Forgejo |
 | `forgejo-smoke-bump.yml`  | Twice daily (05:17, 17:17 UTC) + manual    | Opens the PR that moves the harness to the newest Forgejo + runner, docs claim included, and the guide snippet's checkout pin |
+| `wolfi-lock-refresh.yml`  | Daily (03:37 UTC) + manual                 | Opens the PR that moves the Docker image's Wolfi package locks to builds at least 72 hours old, and arms auto-merge on it |
 | `compose-spec-watch.yml`  | Weekly (Mon 05:41 UTC) + manual            | Opens an issue when the Compose spec adds a key or a container slot compose-lint has not triaged |
 | `digest-age-gate.yml`     | Hourly (:23) + manual (dry run by default) | Merges Renovate's gcr.io/ghcr.io digest PRs once they have aged 72h, the age gate Renovate cannot apply to them; flags ones that stall |
 | `os-smoke.yml`            | Called by `ci.yml` on PRs touching code and on every push to `main` + manual + weekly cron | pytest (3.11 and 3.13, each in two parts; macOS 3.11 not on PRs) + pre-commit hook on macOS and Windows — **gates via `ci-ok`** |
@@ -704,6 +705,44 @@ every recorded container slot is either traversed by `compose_lint._units` or
 listed with its reason as deliberately untraversed. Nothing is pinned, so
 there is nothing for Renovate: upstream has no tags or releases.
 
+### `wolfi-lock-refresh.yml`
+
+Opens the pull request that moves `docker/wolfi-runtime.lock` and
+`docker/wolfi-build.lock`, the Wolfi package versions the Docker image is
+built from ([ADR-045](adr/045-runtime-image-from-wolfi-packages.md)).
+Renovate has no datasource for an apk repository, so nothing else moves
+them.
+
+**The wait.** Each package moves to its newest build that is at least 72
+hours old, the wait every other automatic update here serves. The age is the
+build time recorded in the repository index, read from the copy `apk`
+verified against the committed signing key. `docker/wolfi-resolve` applies
+it in three steps: `apk` resolves the newest set, which gives the package
+names; each name is pinned to its aged build; and `apk` installs that pinned
+set, which checks the aged builds still satisfy each other. When they do
+not, the run changes nothing, says so in a notice, and the next run tries
+again.
+
+**It never moves a package backwards.** A build already in the lock that is
+newer than the aged one stays. That is what lets a fix be taken early by
+hand: `scripts/wolfi-lock.sh` with no option locks the newest build of
+everything, and the scheduled refresh leaves those in place until aged
+builds pass them.
+
+**The review is CI.** `docker-smoke` builds the image from the new locks on
+amd64 and arm64 and runs it, and the job arms auto-merge with the shared
+action. There is one branch, `automation/wolfi-lock-refresh`, rebuilt from
+`main` on every run, so there is at most one open refresh and a red one is
+replaced the next day.
+
+**The changelog.** `release-prep.yml` refuses a release whose `[Unreleased]`
+does not name the runtime lock that ships. `scripts/wolfi_lock_bump.py`
+keeps that current in the same pull request: an entry that names the
+previous lock has its id replaced, and otherwise the standard entry is
+added. A change to the build lock alone needs no entry.
+
+A scheduled failure opens the usual `Scheduled run failed` issue.
+
 ### `forgejo-smoke-bump.yml`
 
 Opens the PR that moves the harness to the newest Forgejo and runner
@@ -1001,7 +1040,7 @@ actions because there the age is the only review there is.
 | `pyyaml` majors | `manual-merge` | `pyproject.toml` allows `>=6.0.2,<7` for every user of the wheel; a major crosses that ceiling and is a compose-lint MAJOR after 1.0, a release decision rather than a bump. Minors move only the locks and merge themselves |
 | The demo `compose-lint` pin (`scripts/demo/`) | Disabled | It records which release the committed GIF was rendered on; it moves only when the demos are re-recorded, by `marketplace-smoke.yml`'s `rerecord-demos` job after a release that changed their output, or by hand ([`RELEASING.md`](RELEASING.md)) |
 | compose-lint's own action pin in the README snippet | Disabled | Has to name the release just published; `publish.yml`'s `bump-marketplace-smoke-pin` job moves it after each release. Other actions in README and docs snippets are Renovate's, through a custom manager, and ride the `github-actions` group so they move with the workflows that run the same version |
-| The Wolfi packages in the Docker image (`docker/wolfi-runtime.lock`, `docker/wolfi-build.lock`) | Not extracted | Renovate has no datasource for an apk repository. `scripts/wolfi-lock.sh` regenerates both files from the Dockerfile's `lock` target, by hand for now; a scheduled workflow that opens the refresh as a PR is planned. The PR that changes a lock builds the image from it and runs `docker-smoke` on amd64 and arm64, and `release-prep.yml` refuses a release whose runtime lock changed with no changelog entry ([ADR-045](adr/045-runtime-image-from-wolfi-packages.md)) |
+| The Wolfi packages in the Docker image (`docker/wolfi-runtime.lock`, `docker/wolfi-build.lock`) | Not extracted | Renovate has no datasource for an apk repository. Owned by [`wolfi-lock-refresh.yml`](#wolfi-lock-refreshyml): a daily PR that moves each package to its newest build at least 72 hours old and merges itself when green. `docker-smoke` builds and runs the image from the new locks on amd64 and arm64, which is the review. `scripts/wolfi-lock.sh` with no option takes the newest builds by hand, with no wait ([ADR-045](adr/045-runtime-image-from-wolfi-packages.md)) |
 | Forgejo smoke stack pins and the Forgejo guide's checkout pin | Disabled / not extracted | Owned by [`forgejo-smoke-bump.yml`](#forgejo-smoke-bumpyml), which also moves the docs claim Renovate cannot, and whose PR runs the snippet on a live Forgejo |
 | Tool-comparison fixtures and tool versions (`scripts/compare/`) | Disabled | The fixture images belong to deliberately broken Compose files that are never started, and the tool tags in `run.sh` record which versions [the comparison page](compare.md) was measured on. They move when the comparison is run again by hand |
 

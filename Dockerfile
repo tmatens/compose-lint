@@ -26,18 +26,12 @@ COPY --chmod=0755 docker/wolfi-add /usr/local/bin/wolfi-add
 # and copies the two files into docker/. The package names here are the
 # whole choice; everything else in a lock file is what they pull in.
 FROM wolfi-tools AS wolfi-resolve
-# The versions are deliberately unpinned: this stage is what produces the pins.
-# hadolint ignore=DL3018
-RUN wolfi-add /runtime wolfi-baselayout python-3.15 \
-    && wolfi-add /build wolfi-baselayout busybox ca-certificates-bundle \
-        python-3.15 py3.15-pip \
-    && mkdir /lock \
-    && for root in runtime build; do \
-        awk -F: '$1 == "P" { name = $2 } $1 == "V" { print name "=" $2 }' \
-            "/${root}/lib/apk/db/installed" > "/lock/wolfi-${root}.lock" \
-        && sort -o "/lock/wolfi-${root}.lock" "/lock/wolfi-${root}.lock" \
-        || exit 1; \
-    done
+COPY --chmod=0755 docker/wolfi-resolve /usr/local/bin/wolfi-resolve
+COPY docker/wolfi-runtime.lock docker/wolfi-build.lock /wolfi/current/
+# 0 takes the newest build of every package. The scheduled refresh passes a
+# waiting period, and docker/wolfi-resolve says how that is applied.
+ARG WOLFI_MIN_AGE_HOURS=0
+RUN wolfi-resolve "${WOLFI_MIN_AGE_HOURS}"
 
 FROM scratch AS lock
 COPY --from=wolfi-resolve /lock/ /
