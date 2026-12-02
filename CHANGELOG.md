@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-02
+
 ### Changed
 
 - **A `.env` or an override that is a named pipe is a coverage gap (exit
@@ -5574,7 +5576,8 @@ First public release.
   inputs through `env:` rather than direct `${{ }}` interpolation to prevent
   shell injection.
 
-[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/tmatens/compose-lint/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/tmatens/compose-lint/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/tmatens/compose-lint/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/tmatens/compose-lint/compare/v1.9.0...v1.9.1
