@@ -56,6 +56,7 @@ from compose_lint._env_file import (
 from compose_lint._safe_read import (
     UnusablePathError,
     is_file,
+    is_link_loop,
     is_symlink,
     out_of_reach,
     status,
@@ -284,6 +285,7 @@ def _plan_project(project: list[str], *, read_env_files: bool) -> Selection:
         parsed = read_env(directory, COMPOSE_FILE_KEYS, within=directory)
         if parsed is None:
             gaps.extend(_unreadable_env(directory))
+            notes.extend(_looping_env(directory))
         elif parsed.values.get("COMPOSE_FILE"):
             # Only that the key is set. The list is not resolved, so one that
             # would have been refused cannot fail a run that never uses it.
@@ -577,6 +579,27 @@ def _unreadable_env(directory: Path) -> list[tuple[str, str]]:
     return [(str(directory / ENV_FILENAME), message)]
 
 
+def _looping_env(directory: Path) -> list[str]:
+    """The note for a ``.env`` in ``directory`` that is a link loop.
+
+    A loop answers "nothing is there" to the read, so the run went on as if
+    the project had no ``.env`` and said nothing. Compose does not go on: it
+    refuses the project (``stat .env: too many levels of symbolic links``,
+    measured on 5.5.0, for a link to itself and for a loop of two links). So
+    no deployed stack is left ungraded and this is a note, not a coverage
+    gap. A link whose target is missing is ignored by Compose and is read as
+    absent here too, as is a looping ``.env`` beside an included file.
+    """
+    path = directory / ENV_FILENAME
+    if not is_link_loop(path):
+        return []
+    return [
+        f"{path} is a symbolic link that loops, so it was not read and "
+        "supplied no values. Compose refuses to load a project whose "
+        f"{ENV_FILENAME} loops."
+    ]
+
+
 def _env_beside_first(
     first: str, selecting: Path, read_env_files: bool
 ) -> tuple[str, ...]:
@@ -624,7 +647,7 @@ def _compose_file_entries(
         return None, [], []
     parsed = read_env(directory, COMPOSE_FILE_KEYS, within=directory)
     if parsed is None:
-        return None, [], _unreadable_env(directory)
+        return None, _looping_env(directory), _unreadable_env(directory)
     raw = parsed.values.get("COMPOSE_FILE")
     if not raw:
         return None, [], []
