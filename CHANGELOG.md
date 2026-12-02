@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document reports that base's CVEs again; the document attested to each
   of those releases still has its statements
   ([Verifying a release](docs/verifying.md)).
+- **SARIF output no longer loads Python's networking modules.** On Python
+  3.14 and later, writing a `file:` URI through the standard library loaded
+  `ssl`, `socket` and `http.client` into a process that opens no
+  connection. The URIs are now built without them and are the same,
+  character for character. No other format loaded them.
 
 ## [1.10.1] - 2026-12-02
 
