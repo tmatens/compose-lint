@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Docker image is built from Wolfi packages and ships Python 3.15.**
+  It used to run on a distroless Debian base with Python 3.13. A scan of
+  the 1.10.0 image with no VEX applied reported about 104 findings from
+  Grype and Trivy; the same release built this way reported 7 and 0. The
+  image still has no shell and no package manager, runs as UID 65532, and
+  is published for `linux/amd64` and `linux/arm64`. The `nonroot` account,
+  its home directory and `LANG` are kept. Timezone data is no longer in
+  the image. The packages are installed at
+  the versions in `docker/wolfi-runtime.lock` (`sha256:b0570b61…`). The
+  image contains third-party software under its own licences, listed in
+  its SBOM. The wheel and the Linux packages are unchanged
+  ([ADR-045](docs/adr/045-runtime-image-from-wolfi-packages.md), #1379).
+- **The OpenVEX document no longer has statements for the Debian base.**
+  The 56 statements described packages the image no longer contains. The
+  six pip statements remain. A scan of 1.10.1 or earlier with the current
+  document reports that base's CVEs again; the document attested to each
+  of those releases still has its statements
+  ([Verifying a release](docs/verifying.md)).
+
 ## [1.10.1] - 2026-12-02
 
 ### Fixed

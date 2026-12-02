@@ -1,7 +1,7 @@
 name: Platform end-of-life radar
 
 # Watches the calendar the way vuln-report.yml watches advisories: the
-# Python floor, the Docker base image's Debian release, and the CI runner
+# Python floor, the Docker image's Python and its Alpine installer, and the CI runner
 # image all have upstream EOL dates that everyone can see coming — and the
 # Python 3.10 drop (#643) showed they still arrive "suddenly" without a
 # watcher. Post-1.0 the cost of being surprised is a forced MAJOR or an

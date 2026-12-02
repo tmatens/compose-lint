@@ -1,6 +1,6 @@
 # ADR-009: Runtime Container Base Image
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-045](045-runtime-image-from-wolfi-packages.md)
 
 **Context:** compose-lint ships a Docker image alongside the PyPI wheel. The runtime image was originally `python:3.13-alpine`, then briefly `cgr.dev/chainguard/wolfi-base:latest` with `apk add python-3.13`. Both include a shell, package manager, and busybox-level utilities at runtime, which is larger attack surface than necessary for a local linter. The wolfi-base approach also required Renovate to track apk package versions, which has no built-in datasource in Renovate's free tier — the community workaround (`renovate-apk-indexer`) requires self-hosting an HTTP server and was ruled out.
 

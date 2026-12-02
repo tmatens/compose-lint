@@ -135,10 +135,10 @@
       "pinDigests": true
     },
     {
-      "description": "Production runtime + build-stage base images bypass the weekly schedule, as pyyaml does (its rule above): what ships opens at once. Debian and distroless rebuilds carry CVE patches we cannot apply ourselves (no shell, no apt at runtime), so opening the bump PR same-day shrinks the window between upstream patch and our published image. debian then merges under the defaults; distroless is age-gated (its rule below).",
+      "description": "The Alpine image whose apk installs the Docker image's packages bypasses the weekly schedule, as pyyaml does (its rule above): what the release build runs opens at once, then merges under the defaults. Nothing from Alpine ships: the runtime image is Wolfi packages at the versions in docker/wolfi-runtime.lock, which Renovate has no datasource for and scripts/wolfi-lock.sh regenerates (ADR-045, docs/CI.md).",
       "matchManagers": ["dockerfile"],
       "matchFileNames": ["Dockerfile"],
-      "matchPackageNames": ["debian", "gcr.io/distroless/python3-debian13"],
+      "matchPackageNames": ["alpine"],
       "schedule": ["at any time"]
     },
     {
@@ -161,9 +161,9 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Digests from gcr.io and ghcr.io (distroless, the oss-fuzz builder, vhs) cannot be aged by Renovate: its docker datasource takes releaseTimestamp from Docker Hub's tag_last_pushed and from nowhere else, and under the default minimumReleaseAgeBehaviour=timestamp-required a digest with no timestamp is pending forever and never even opens a PR. So the age is lifted here and automerge is off, and .github/workflows/digest-age-gate.yml merges each one once it has aged 72h by gcr.io's registry-stamped upload time, or by the head commit's age where the registry gives none (first-seen is never earlier than publish). When upstream rebuilds faster than that and Renovate keeps moving the PR to a digest that has not aged, the gate opens its own catch-up PR (head age-gate/<image>, same label) for the newest digest the PR has already pinned that has aged, so the pin trails upstream by at most about three days instead of waiting for a quiet week (#1152). The review on the PR is the same as for a Docker Hub digest: dockerfile-digests fails a per-arch pin and docker-smoke builds and runs the image on amd64 and arm64, both required via ci-ok. `age-gated` is the label the gate selects on: rename both or neither. The gate adds `manual-merge` to one it refuses for a reason other than age (red, conflict, draft, fork, hand-touched). Goes away if upstream Renovate ships a registry-agnostic release timestamp (renovatebot/renovate#39064). Verified against 44.132 (lookup/digest.ts, datasource/docker releaseTimestampNote).",
+      "description": "Digests from gcr.io and ghcr.io (the oss-fuzz builder, vhs) cannot be aged by Renovate: its docker datasource takes releaseTimestamp from Docker Hub's tag_last_pushed and from nowhere else, and under the default minimumReleaseAgeBehaviour=timestamp-required a digest with no timestamp is pending forever and never even opens a PR. So the age is lifted here and automerge is off, and .github/workflows/digest-age-gate.yml merges each one once it has aged 72h by gcr.io's registry-stamped upload time, or by the head commit's age where the registry gives none (first-seen is never earlier than publish). When upstream rebuilds faster than that and Renovate keeps moving the PR to a digest that has not aged, the gate opens its own catch-up PR (head age-gate/<image>, same label) for the newest digest the PR has already pinned that has aged, so the pin trails upstream by at most about three days instead of waiting for a quiet week (#1152). The review on the PR is the same as for a Docker Hub digest: dockerfile-digests fails a per-arch pin and docker-smoke builds and runs the image on amd64 and arm64, both required via ci-ok. `age-gated` is the label the gate selects on: rename both or neither. The gate adds `manual-merge` to one it refuses for a reason other than age (red, conflict, draft, fork, hand-touched). Goes away if upstream Renovate ships a registry-agnostic release timestamp (renovatebot/renovate#39064). Verified against 44.132 (lookup/digest.ts, datasource/docker releaseTimestampNote).",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["gcr.io/distroless/python3-debian13", "gcr.io/oss-fuzz-base/base-builder-python", "ghcr.io/charmbracelet/vhs"],
+      "matchPackageNames": ["gcr.io/oss-fuzz-base/base-builder-python", "ghcr.io/charmbracelet/vhs"],
       "matchUpdateTypes": ["digest"],
       "minimumReleaseAge": null,
       "automerge": false,

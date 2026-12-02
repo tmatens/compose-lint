@@ -1,0 +1,18 @@
+#!/bin/sh
+# Install Wolfi packages into a root directory, from an Alpine stage.
+#
+# Usage: wolfi-add ROOT PACKAGE...
+#
+# One file so the Dockerfile's apk calls cannot drift apart.
+#   --no-scripts: the root is for another stage, and a package script would
+#     run Alpine's binaries against Wolfi's files.
+#   --repositories-file /dev/null: keeps Alpine's own repositories out of
+#     the resolution, so every package comes from the one named here.
+#   --keys-dir: trust only the committed Wolfi signing key.
+set -eu
+
+root="$1"
+shift
+exec apk add --root "${root}" --initdb --no-cache --no-scripts \
+    --keys-dir /wolfi/keys --repositories-file /dev/null \
+    --repository https://packages.wolfi.dev/os "$@"

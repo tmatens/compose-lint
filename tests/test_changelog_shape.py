@@ -134,78 +134,76 @@ def test_released_security_entries_are_not_re_judged() -> None:
     assert validate(text, require_content=False) is None
 
 
-# --- A runtime base repin since the last release has an entry (#1234) -----
+# --- A change to the image's packages since the last release has an entry
+# (#1234) -----
 
-missing_base_repin_entry = _mod.missing_base_repin_entry
-runtime_base = _mod.runtime_base
+missing_image_packages_entry = _mod.missing_image_packages_entry
+lock_id = _mod.lock_id
 
-_OLD, _NEW, _BUILD = "64e54c4b" + "0" * 56, "1c32c372" + "0" * 56, "a" * 64
-_RUNTIME = "gcr.io/distroless/python3-debian13:nonroot"
+_OLD_LOCK = "glibc-2.44=2.44-r31\npython-3.15=3.15.2-r0\n"
+_NEW_LOCK = "glibc-2.44=2.44-r32\npython-3.15=3.15.2-r0\n"
 
 
-def _dockerfile(runtime: str, build: str = _BUILD) -> str:
+def _entry(lock: str) -> str:
     return (
-        f"FROM debian:13-slim@sha256:{build} AS build\nRUN true\n\n"
-        f"FROM {_RUNTIME}@sha256:{runtime}\nCOPY --from=build /x /x\n"
+        "\n### Changed\n\n- **The packages in the published image are updated.**\n"
+        f"  `docker/wolfi-runtime.lock` is now `{lock_id(lock)}…`; its diff since\n"
+        "  the previous release lists each package that moved.\n"
     )
 
 
-_ENTRY = (
-    "\n### Changed\n\n- **The published image moves to a newer distroless "
-    f"base.**\n  `{_RUNTIME}` is repinned from\n  `sha256:64e54c4b…` to "
-    "`sha256:1c32c372…`, picking up the base image's own\n  updates.\n"
-)
-
-
-def test_the_real_dockerfile_ships_the_distroless_stage() -> None:
+def test_the_real_dockerfile_installs_from_the_runtime_lock() -> None:
     text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    base = runtime_base(text)
-    assert base is not None and base[0] == _RUNTIME
+    assert _mod.RUNTIME_LOCK in text
+    assert (REPO_ROOT / _mod.RUNTIME_LOCK).read_text(encoding="utf-8").strip()
 
 
-def test_an_unmoved_runtime_base_needs_no_entry() -> None:
+def test_an_unchanged_lock_needs_no_entry() -> None:
     doc = _doc("\n### Fixed\n\n- a fix\n")
-    assert missing_base_repin_entry(doc, _dockerfile(_OLD), _dockerfile(_OLD)) is None
+    assert missing_image_packages_entry(doc, _OLD_LOCK, _OLD_LOCK) is None
 
 
-def test_a_repin_with_no_entry_fails_and_names_both_digests() -> None:
+def test_a_refresh_with_no_entry_fails_and_names_the_lock() -> None:
     doc = _doc("\n### Fixed\n\n- a fix\n")
-    error = missing_base_repin_entry(doc, _dockerfile(_NEW), _dockerfile(_OLD))
+    error = missing_image_packages_entry(doc, _NEW_LOCK, _OLD_LOCK)
     assert error is not None
-    assert "sha256:64e54c4b" in error and "sha256:1c32c372" in error
+    assert lock_id(_NEW_LOCK) in error and "docker/wolfi-runtime.lock" in error
 
 
-def test_a_repin_with_the_standard_entry_passes() -> None:
-    doc = _doc(_ENTRY)
-    assert missing_base_repin_entry(doc, _dockerfile(_NEW), _dockerfile(_OLD)) is None
+def test_a_refresh_with_the_standard_entry_passes() -> None:
+    doc = _doc(_entry(_NEW_LOCK))
+    assert missing_image_packages_entry(doc, _NEW_LOCK, _OLD_LOCK) is None
 
 
-def test_an_entry_for_an_older_digest_does_not_count() -> None:
-    # Two repins in one cycle: an entry written after the first is stale
+def test_an_entry_for_an_earlier_refresh_does_not_count() -> None:
+    # Two refreshes in one cycle: an entry written after the first is stale
     # once the second lands, and the release ships the second.
-    newer = "727eccc0" + "0" * 56
-    doc = _doc(_ENTRY)
-    assert missing_base_repin_entry(doc, _dockerfile(newer), _dockerfile(_OLD))
+    newer = _NEW_LOCK.replace("r32", "r33")
+    doc = _doc(_entry(_NEW_LOCK))
+    assert missing_image_packages_entry(doc, newer, _OLD_LOCK)
 
 
 def test_an_entry_in_a_released_section_does_not_count() -> None:
     text = (
         "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- a fix\n\n"
-        f"## [1.3.0] - 2026-11-10\n{_ENTRY}"
+        f"## [1.3.0] - 2026-11-10\n{_entry(_NEW_LOCK)}"
     )
-    assert missing_base_repin_entry(text, _dockerfile(_NEW), _dockerfile(_OLD))
+    assert missing_image_packages_entry(text, _NEW_LOCK, _OLD_LOCK)
 
 
-def test_a_build_stage_repin_needs_no_entry() -> None:
+def test_a_release_with_no_earlier_lock_needs_an_entry() -> None:
+    # The first release on this base: the previous tag has no lock at all.
     doc = _doc("\n### Fixed\n\n- a fix\n")
-    moved = _dockerfile(_OLD, build="b" * 64)
-    assert missing_base_repin_entry(doc, moved, _dockerfile(_OLD)) is None
+    assert missing_image_packages_entry(doc, _NEW_LOCK, None)
+    assert (
+        missing_image_packages_entry(_doc(_entry(_NEW_LOCK)), _NEW_LOCK, None) is None
+    )
 
 
 def test_the_suggested_entry_satisfies_the_check() -> None:
     doc = _doc("\n### Fixed\n\n- a fix\n")
-    error = missing_base_repin_entry(doc, _dockerfile(_NEW), _dockerfile(_OLD))
+    error = missing_image_packages_entry(doc, _NEW_LOCK, _OLD_LOCK)
     assert error is not None
     suggested = error.split("'")[1]
     fixed = _doc(f"\n### Changed\n\n{suggested}\n")
-    assert missing_base_repin_entry(fixed, _dockerfile(_NEW), _dockerfile(_OLD)) is None
+    assert missing_image_packages_entry(fixed, _NEW_LOCK, _OLD_LOCK) is None

@@ -1,6 +1,6 @@
 # Running with full hardening
 
-The compose-lint Docker image is safe-by-default (distroless, nonroot, read-only attack surface), so the simple `docker run --rm -v "$(pwd):/src" composelint/compose-lint` form is fine for most use.
+The compose-lint Docker image is safe-by-default (no shell or package manager, nonroot, read-only attack surface), so the simple `docker run --rm -v "$(pwd):/src" composelint/compose-lint` form is fine for most use.
 
 If you want to dogfood compose-lint's own rules against the container that runs it, the fully-hardened invocation is:
 

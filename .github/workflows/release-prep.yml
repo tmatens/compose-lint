@@ -79,9 +79,10 @@ jobs:
       # place emptiness is an error. Check here, before anything is
       # modified, so a bad changelog costs nothing but a re-dispatch.
       #
-      # --base-image-since also requires an entry when the runtime base
-      # digest moved since the previous release (#1234): the digest age gate
-      # merges those repins with no human PR, so nothing else prompts one.
+      # --base-image-since also requires an entry when the image's package
+      # lock (docker/wolfi-runtime.lock) changed since the previous release
+      # (#1234): a lock refresh is a PR of version bumps, so nothing else
+      # prompts one.
       # The match pattern skips the floating major tag (v1), which moves
       # with each release and is not the previous version.
       - name: Validate CHANGELOG [Unreleased] section

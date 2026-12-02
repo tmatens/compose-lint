@@ -64,7 +64,8 @@ Every pip path needs Python 3.11+; the Docker image is self-contained.
 docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.10.1
 ```
 
-The Docker image is distroless, multi-arch, and runs nonroot; see
+The Docker image has no shell or package manager, is multi-arch, and runs
+nonroot; see
 [Security posture](#security-posture). To run it with every hardening flag
 compose-lint's own rules ask for, see
 [Running compose-lint hardened](https://tmatens.github.io/compose-lint/running-hardened/).
@@ -468,7 +469,7 @@ OWASP cheat-sheet items compose-lint has no rule for.*
 
 compose-lint is built to be safe to depend on:
 
-- **Runtime image**: [distroless Python](https://github.com/GoogleContainerTools/distroless) on Debian, multi-arch (`linux/amd64` + `linux/arm64`), nonroot UID 65532, no shell or package manager at runtime. See [ADR-009](https://github.com/tmatens/compose-lint/blob/main/docs/adr/009-runtime-base-image.md).
+- **Runtime image**: [Wolfi](https://github.com/wolfi-dev/os) packages installed at locked versions into an empty root, multi-arch (`linux/amd64` + `linux/arm64`), nonroot UID 65532, no shell or package manager at runtime. See [ADR-045](https://github.com/tmatens/compose-lint/blob/main/docs/adr/045-runtime-image-from-wolfi-packages.md).
 - **Supply chain**: every release ships SLSA build provenance and Sigstore attestations. Published to PyPI via Trusted Publishers (OIDC) — no manual `twine upload`, no long-lived API tokens. To check a release yourself, see [Verifying a release](https://tmatens.github.io/compose-lint/verifying/).
 - **Vulnerability transparency**: each release ships an [OpenVEX](https://openvex.dev/) document for the CVEs a scanner reports that do not affect the image. The few findings left open are listed with the reason in [What a scan of the image reports](https://tmatens.github.io/compose-lint/verifying/#what-a-scan-of-the-image-reports).
 - **External audit**: tracked on [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tmatens/compose-lint) and [OpenSSF Best Practices Baseline 2](https://www.bestpractices.dev/projects/12472); CodeQL runs on every PR, ClusterFuzzLite fuzzes code-touching PRs, and Docker Scout scans the published image daily.

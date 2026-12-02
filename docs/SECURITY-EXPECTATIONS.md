@@ -50,12 +50,12 @@ pipeline, this is the page to read.
    - Verification commands and the OIDC identity to expect are in
      [.github/SECURITY.md](https://github.com/tmatens/compose-lint/blob/main/.github/SECURITY.md) §"Supply Chain".
 
-5. **The runtime image is minimal.** The Docker image runs on
-   [distroless](https://github.com/GoogleContainerTools/distroless)
-   `python3-debian13:nonroot` (no shell, no apt, UID 65532). pip
+5. **The runtime image is minimal.** The Docker image is
+   [Wolfi](https://github.com/wolfi-dev/os) packages installed at locked
+   versions into an empty root (no shell, no package manager, UID 65532). pip
    binaries are stripped from the runtime venv; only `.dist-info`
    metadata is retained for SCA scanner attribution. See
-   [ADR-009](adr/009-runtime-base-image.md).
+   [ADR-045](adr/045-runtime-image-from-wolfi-packages.md).
 
 6. **Tampered tags cannot publish.** `publish.yml` only runs on
    annotated, main-reachable tags whose SSH signature is verified
