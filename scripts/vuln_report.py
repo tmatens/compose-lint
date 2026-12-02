@@ -710,7 +710,7 @@ def build_body(
                 "says why they are open. For each one, read where the fix or "
                 "the flaw lands upstream, then either add a `not_affected` "
                 "statement whose claim was checked against the image "
-                "(docs/RELEASING.md, base-image statements item) or, when no "
+                "(docs/RELEASING.md, image findings item) or, when no "
                 f"justification is true of it, add it to `{open_path}` with the "
                 "reason and to the table in docs/verifying.md."
             )

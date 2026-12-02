@@ -14,7 +14,10 @@ What it watches, against https://endoflife.date:
   so the watch moves automatically when the floor does.
 - **python**, new stable minors missing from ci.yml's test matrix — the
   ROADMAP commits to adding one within ~3 months of each October release.
-- **debian**, the Docker runtime base (distroless on Debian, ADR-009).
+- **python**, the minor the Docker image ships, from the Wolfi package the
+  Dockerfile names (ADR-045). Wolfi itself is a rolling distribution with
+  no release to go out of support.
+- **alpine-linux**, the release whose `apk` installs those packages.
 - **github-actions-runner-images**, the exact runner labels CI stands on
   (ubuntu-24.04, and os-smoke's macos-26/windows-2025) — the image
   calendar, not the OS calendar, because GitHub retires images first.
@@ -222,11 +225,18 @@ def build_watches(floor: str) -> list[Watch]:
     return [
         Watch("python", floor, "requires-python floor (pyproject.toml)"),
         Watch(
-            "debian",
-            "13",
-            "Docker runtime base image, distroless on Debian (ADR-009)",
+            "python",
+            "3.15",
+            "Python the Docker image ships, a Wolfi package (ADR-045)",
             anchor_file="Dockerfile",
-            anchor_pattern=r"Debian 13|trixie",
+            anchor_pattern=r"python-3\.15\b",
+        ),
+        Watch(
+            "alpine-linux",
+            "3.24",
+            "Alpine release whose apk installs the image's packages (ADR-045)",
+            anchor_file="Dockerfile",
+            anchor_pattern=r"alpine:3\.24\.",
         ),
         Watch(
             "github-actions-runner-images",

@@ -52,6 +52,8 @@ Rather than chase the exact regex shape (which Scout's behaviour is undocumented
 
 ## Base-image statements name no subcomponent (amendment 2026-11-24)
 
+*Withdrawn 2026-12-02.* The base-image statements described here were removed when the image moved off the Debian base ([ADR-045](045-runtime-image-from-wolfi-packages.md)), along with `tests/smoke/assert_vex_claims.py` and its guard test. This section is kept as the record of what was measured. The product identifier decisions above still apply to the pip statements.
+
 Docker Scout 1.28.0 began identifying the Debian release of the distroless base and reporting its packages' CVEs. Issue #1365 reviewed the ones Debian will not fix and added `not_affected` statements for 13 of them; a second review added 41 of the newer ones, on the same terms, and two more Expat findings followed. The pip statements' shape, a bare `pkg:pypi/pip` subcomponent, does not carry over to a Debian package. One scan with each scanner, over a document that named the subcomponent a different way on each statement, gave:
 
 | Subcomponent | Docker Scout 1.29.0 | Trivy 0.76.2 |

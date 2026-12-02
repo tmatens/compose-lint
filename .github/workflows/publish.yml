@@ -461,7 +461,8 @@ jobs:
             compose-lint tests/smoke/clean.yml
 
   # Build the image natively on each target arch and run the fixture battery.
-  # Emulated arm64 via QEMU crashes on Debian apt-get, and a single-arch smoke
+  # Emulated arm64 via QEMU crashed on the build stage's package install when
+  # that stage was Debian, and a single-arch smoke
   # can't catch per-arch digest pins or native-wheel mismatches before the
   # release-gate — so both legs are exercised, on their own runners, no QEMU.
   #
@@ -635,9 +636,11 @@ jobs:
           attestations: true
 
   # Build one image per architecture on a native runner and push it to the
-  # registry by digest only (no tags). Emulated arm64 via QEMU crashes on
-  # Debian apt-get (exit 255 from the QEMU emulator itself), so each arch
-  # builds on its own native runner. A subsequent job stitches the
+  # registry by digest only (no tags). Emulated arm64 via QEMU crashed on
+  # the package install of the earlier Debian build stage (exit 255 from
+  # the QEMU emulator itself), so each arch builds on its own native runner.
+  # The current build stage chroots into a root of the target architecture,
+  # which also needs a native runner. A subsequent job stitches the
   # per-arch digests into a multi-arch manifest list.
   #
   # The explicit condition here and on docker-publish keeps both running on a

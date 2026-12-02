@@ -284,17 +284,17 @@ version number.
       **That checks shape, not completeness:** it cannot know a PR went
       undocumented, so the cross-check above is still yours to do.
 
-      One change is held to completeness: **a runtime base repin is
-      release-note material.** The digest age gate merges
-      `gcr.io/distroless/python3-debian13` repins with no human PR, and each
-      one changes the published image, so `release-prep.yml` refuses to run
-      when the Dockerfile's runtime-stage digest differs from the previous
-      tag's and `[Unreleased]` does not name the new one (its first eight
-      hex digits, `sha256:1c32c372`). The error prints the entry to add
-      under `### Changed`. One entry per release, naming the digest at the
-      previous tag and the digest that ships; two repins in one cycle
-      need one entry for the net change, not two. The `debian:13-slim`
-      build stage does not ship and needs no entry (#1234).
+      One change is held to completeness: **a change to the image's
+      packages is release-note material.** A refresh of
+      `docker/wolfi-runtime.lock` is a PR of version bumps, and each one
+      changes the published image, so `release-prep.yml` refuses to run
+      when that file differs from the previous tag's and `[Unreleased]`
+      does not name its current content (`sha256:` and the first eight hex
+      digits of the file's SHA-256, for example `sha256:b0570b61`). The
+      error prints the entry to add under `### Changed`. One entry per
+      release, for the lock that ships; two refreshes in one cycle need one
+      entry, not two. `docker/wolfi-build.lock` and the Alpine installer
+      image do not ship and need no entry (#1234).
 - [ ] **Every entry authored by someone other than a maintainer credits
       them.** Append `Thanks [@handle](https://github.com/handle)
       ([#NNN](https://github.com/tmatens/compose-lint/pull/NNN)).` as its own
@@ -358,20 +358,6 @@ version number.
       left open because no fix exists and no justification is true of them.
       `docs/verifying.md` shows readers that list and the statement counts;
       `tests/test_vuln_report.py` fails when either drifts from the files.
-- [ ] The base-image statements in the VEX doc still hold. They cover
-      Debian CVEs in the distroless base (#1365) and, unlike the pip
-      statements, name no package and no version: that is the only form
-      Docker Scout and Trivy both match without an edit on every base bump
-      (ADR-012). Nothing in the document therefore ties them to an image.
-      `tests/smoke/assert_vex_claims.py` does: the PR and release Docker
-      smokes run it inside the built image, and it fails when a fact a
-      statement relies on has stopped holding. A red run there means a
-      statement is false for this release, so fix the cause or remove the
-      statement; do not loosen the check. A new base-image statement is
-      written only after its claim was checked against the image, and adds
-      its CVE to `GUARDED` and a check to that script in the same PR
-      (`tests/test_vex_claims.py` fails otherwise). Bump `version` and
-      `timestamp` as above.
 - [ ] Product identifiers in the VEX doc keep using
       `repository_url=index.docker.io/composelint/compose-lint` (not
       `docker.io/...`). The `docker.io` alias is silently ignored by

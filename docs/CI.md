@@ -323,7 +323,8 @@ image is still reported for. Each finding is then one of three things:
 
 An undecided finding becomes a line in the rolling issue, and opens it, when
 two things hold. It was published at least 14 days ago (`--min-age-days`),
-because most base-image CVEs are fixed by a digest update before then. And
+because most CVEs in the image's packages are fixed by a package update
+before then. And
 `scout-scan.yml`'s alerts for `main` report it too (open or dismissed, since
 a dismissed alert is still being reported), because Scout's
 advisory data changes between scans and one scan is not enough to act on.
@@ -789,16 +790,16 @@ check-less, like `release-prep.yml`.
 
 ### `digest-age-gate.yml`
 
-Merges Renovate's digest refreshes from **gcr.io and ghcr.io** (distroless,
-the oss-fuzz builder, vhs) once they have aged the same three days the
+Merges Renovate's digest refreshes from **gcr.io and ghcr.io** (the oss-fuzz
+builder, vhs) once they have aged the same three days the
 Docker Hub digests wait under Renovate's `minimumReleaseAge` ([#1059]).
 Those PRs open with `age-gated` (their own label, set in `renovate.json`,
 so `manual-merge` keeps meaning "a human has to act") because Renovate
 cannot age them: its
 docker datasource takes a release timestamp from Docker Hub's
 `tag_last_pushed` and from nowhere else — the OCI distribution API exposes
-no publish time ([renovatebot/renovate#39064]), and distroless's
-reproducible builds zero the image timestamps anyway. The review on them
+no publish time ([renovatebot/renovate#39064]), and a reproducible
+build zeroes the image timestamps anyway. The review on them
 was already mechanical (`dockerfile-digests` and both `docker-smoke` legs
 are required via `ci-ok`); the human click added only the age check, and
 this is the age check.
@@ -810,8 +811,8 @@ cannot backdate it. That measures what the gate is for, how long a digest
 has been public, and a rebase no longer restarts the wait, since a rebase
 does not change the image. The gate takes the newest upload time among the
 digests the PR's diff adds. It never reads `timeCreatedMs`: that comes from
-the image config the publisher writes, and distroless's reproducible
-builds set it to 0.
+the image config the publisher writes, and a reproducible build
+sets it to 0.
 
 Where the upload clock cannot vouch for a PR, the clock is the **head
 commit's timestamp**: "first time we saw this digest" is never earlier than
@@ -996,10 +997,11 @@ actions because there the age is the only review there is.
 | Everything not listed below: patches, minors, digests, pins, lock maintenance, action inputs, the Compose, actionlint and hadolint pins, Docker Hub digests and tag moves, the demo toolchain lock | Automerge after 3 days | The PR runs it. The full suite installs the locks; the bumped action runs in the PR's own workflows; `release-actions-smoke` runs the three release-only actions that can run without publishing, the Scout action, and an image build with the SBOM scanner image; every copy of their pins moves in one PR, so the release's copy is the one exercised; each downloaded binary runs over what it lints or grades; `dockerfile-digests`, `docker-smoke` and `rule-premises` run the images; `megalinter-plugin` runs the MegaLinter image; `demo-lock` installs the demo toolchain. A busybox or python release line whose error wordings changed goes red in `rule-premises`, which asserts them verbatim |
 | Majors of anything except `pyyaml` | Automerge after 7 days | Same review as a minor, plus `suite-size`, which fails a bump that passes by collecting fewer tests. The extra days let the x.0.1 land first |
 | Minors of `attest-build-provenance` and `gh-action-pypi-publish` | Automerge after 7 days | Neither has a run that does not publish, so the age is the only review. A bad minor fails the release run before the release-gate approval and is recovered by re-running; a compromised one is what the SHA pin and the age are for |
-| gcr.io / ghcr.io digests (distroless, oss-fuzz builder, vhs) | `age-gated`, merged by `digest-age-gate.yml` | Same review as a Docker Hub digest, but those registries give Renovate no timestamp; the gate waits 72h from the registry's upload time or first sight instead (see [`digest-age-gate.yml`](#digest-age-gateyml)) |
+| gcr.io / ghcr.io digests (oss-fuzz builder, vhs) | `age-gated`, merged by `digest-age-gate.yml` | Same review as a Docker Hub digest, but those registries give Renovate no timestamp; the gate waits 72h from the registry's upload time or first sight instead (see [`digest-age-gate.yml`](#digest-age-gateyml)) |
 | `pyyaml` majors | `manual-merge` | `pyproject.toml` allows `>=6.0.2,<7` for every user of the wheel; a major crosses that ceiling and is a compose-lint MAJOR after 1.0, a release decision rather than a bump. Minors move only the locks and merge themselves |
 | The demo `compose-lint` pin (`scripts/demo/`) | Disabled | It records which release the committed GIF was rendered on; it moves only when the demos are re-recorded, by `marketplace-smoke.yml`'s `rerecord-demos` job after a release that changed their output, or by hand ([`RELEASING.md`](RELEASING.md)) |
 | compose-lint's own action pin in the README snippet | Disabled | Has to name the release just published; `publish.yml`'s `bump-marketplace-smoke-pin` job moves it after each release. Other actions in README and docs snippets are Renovate's, through a custom manager, and ride the `github-actions` group so they move with the workflows that run the same version |
+| The Wolfi packages in the Docker image (`docker/wolfi-runtime.lock`, `docker/wolfi-build.lock`) | Not extracted | Renovate has no datasource for an apk repository. `scripts/wolfi-lock.sh` regenerates both files from the Dockerfile's `lock` target, by hand for now; a scheduled workflow that opens the refresh as a PR is planned. The PR that changes a lock builds the image from it and runs `docker-smoke` on amd64 and arm64, and `release-prep.yml` refuses a release whose runtime lock changed with no changelog entry ([ADR-045](adr/045-runtime-image-from-wolfi-packages.md)) |
 | Forgejo smoke stack pins and the Forgejo guide's checkout pin | Disabled / not extracted | Owned by [`forgejo-smoke-bump.yml`](#forgejo-smoke-bumpyml), which also moves the docs claim Renovate cannot, and whose PR runs the snippet on a live Forgejo |
 | Tool-comparison fixtures and tool versions (`scripts/compare/`) | Disabled | The fixture images belong to deliberately broken Compose files that are never started, and the tool tags in `run.sh` record which versions [the comparison page](compare.md) was measured on. They move when the comparison is run again by hand |
 

@@ -50,8 +50,7 @@ jobs:
           sarif-file: scout-results.sarif
           # Suppresses, in the Security tab, every CVE the document marks
           # not_affected against the published image: the pip CVEs, whose
-          # code the Dockerfile strips, and the Debian base-image CVEs
-          # reviewed in #1365. See .vex/compose-lint.openvex.json.
+          # code the Dockerfile strips. See .vex/compose-lint.openvex.json.
           vex-location: .vex/compose-lint.openvex.json
           # Scout's default vex-author allowlist is `<.*@docker.com>`,
           # which silently drops our maintainer-authored statements.

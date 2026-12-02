@@ -23,6 +23,7 @@ exists. The tables below say where each one runs.
 | `smoke_fix_roundtrip.py` | Runs `compose-lint fix --apply` end to end and checks the file it writes. | `ci.yml` |
 | `validate_rule_premises.py` | Starts a short container per rule to confirm the behavior the rule warns about is real. | `ci.yml` |
 | `verify-dockerfile-digests.sh` | Fails if a pinned base image digest is a single-architecture manifest. Reads registry headers, pulls nothing. | `ci.yml` |
+| `wolfi-lock.sh` | Regenerates `docker/wolfi-runtime.lock` and `docker/wolfi-build.lock`, the Wolfi package versions the Dockerfile installs, from the Dockerfile's `lock` target. | Local |
 | `check_changelog_unreleased.py` | Validates the shape of the `[Unreleased]` section of `CHANGELOG.md`. | `ci.yml`, `release-prep.yml` |
 | `verify_sarif_ingestion.py` | Confirms GitHub code scanning ingested an uploaded SARIF file and produced alerts. | `sarif-ingestion.yml` |
 
@@ -39,7 +40,7 @@ exists. The tables below say where each one runs.
 | Script | What it does | Runs in |
 | --- | --- | --- |
 | `vuln_report.py` | Builds the body of the rolling "fixable vulnerabilities" issue from pip-audit, Docker Scout and zizmor reports. | `vuln-report.yml` |
-| `eol_watch.py` | Reports upstream end-of-life dates for the Python floor, the Debian base, the CI runner images and the Docker Engine version the project relies on. | `eol-watch.yml` |
+| `eol_watch.py` | Reports upstream end-of-life dates for the Python floor, the Docker image's Python and its Alpine installer, the CI runner images and the Docker Engine version the project relies on. | `eol-watch.yml` |
 | `compose_spec_watch.py` | Compares the Compose Specification's schema with `compose_spec_keys.json` and opens an issue when Compose adds a key. | `compose-spec-watch.yml` |
 | `forgejo_smoke.py` | Runs the snippet from `docs/forgejo.md` against a throwaway Forgejo and runner (`forgejo_smoke/`). | `forgejo-smoke.yml` |
 | `forgejo_smoke_bump.py` | Moves that harness to the newest Forgejo and runner releases. | `forgejo-smoke-bump.yml` |
@@ -69,6 +70,7 @@ job is to talk to another service:
 - `indexnow.py` posts changed docs URLs to Bing.
 - `update-dockerhub-description.sh` calls the Docker Hub API.
 - `verify-dockerfile-digests.sh` reads manifest headers from the image registry.
+- `wolfi-lock.sh` runs a Docker build that reads the Wolfi package repository.
 - `verify_sarif_ingestion.py` calls the GitHub API.
 - `eol_watch.py` reads endoflife.date.
 - `compose_spec_watch.py` reads the Compose Specification repository.

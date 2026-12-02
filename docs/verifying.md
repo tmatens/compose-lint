@@ -45,23 +45,17 @@ From the release after 1.8.2, the image index also holds an SBOM that BuildKit w
 
 ## What a scan of the image reports
 
-The image is built on a distroless Debian base, and an image scanner reports the CVEs of that base's packages along with compose-lint's own. As of 1.8.2 they fall into two groups.
+From the release after 1.10.1 the image is built from [Wolfi](https://github.com/wolfi-dev/os) packages, installed at the versions listed in [`docker/wolfi-runtime.lock`](https://github.com/tmatens/compose-lint/blob/main/docker/wolfi-runtime.lock). The package database and `/etc/os-release` are kept in the image, so a scanner identifies each package and matches it against Wolfi's own advisory data. [ADR-045](adr/045-runtime-image-from-wolfi-packages.md) records what four scanners reported when the base was chosen.
 
-**Marked `not_affected` in the OpenVEX document.** [`.vex/compose-lint.openvex.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/compose-lint.openvex.json) carries 62 statements: 56 for CVEs in the base image's Debian packages and 6 for pip, whose code is stripped from the image. Each statement's `impact_statement` says why the CVE does not apply and what was checked. A scanner leaves these out of its results once it is given the document, and lists them otherwise. [Applying the OpenVEX document to your own scan](#applying-the-openvex-document-to-your-own-scan) has the commands. A smoke test run inside every image built re-checks the facts the base-image statements rely on.
+**Marked `not_affected` in the OpenVEX document.** [`.vex/compose-lint.openvex.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/compose-lint.openvex.json) carries 6 statements, all for pip, whose code is stripped from the image while its metadata is kept so scanners can still identify it. Each statement's `impact_statement` says why the CVE does not apply and what was checked. A scanner leaves these out of its results once it is given the document, and lists them otherwise. [Applying the OpenVEX document to your own scan](#applying-the-openvex-document-to-your-own-scan) has the commands. A smoke test run inside every image built re-checks that pip's code is absent.
 
-**Open, with no fix to take.** Three findings have no statement and stay in every scan. They are recorded, with the reason, in [`.vex/open-findings.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/open-findings.json):
+**Open, with no fix to take.** None at present. A finding that has no fix and no true justification is recorded, with the reason, in [`.vex/open-findings.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/open-findings.json), and listed here.
 
-| CVE | Package | Reported as | Status in Debian |
-| --- | --- | --- | --- |
-| [CVE-2019-1010022](https://security-tracker.debian.org/tracker/CVE-2019-1010022) | glibc | Stack guard bypass | unfixed, `unimportant` |
-| [CVE-2019-1010024](https://security-tracker.debian.org/tracker/CVE-2019-1010024) | glibc | ASLR bypass through the thread stack and heap cache | unfixed, `unimportant` |
-| [CVE-2019-1010025](https://security-tracker.debian.org/tracker/CVE-2019-1010025) | glibc | Heap address of a thread can be guessed | unfixed, `unimportant` |
+A finding outside both groups is new. If a fix exists it arrives with a package update: the lock file is refreshed as Wolfi publishes new builds, and the next release ships it. One that still has no fix 14 days after publication is reviewed and ends up in one of the two groups above; a daily check compares a scan of the published image with both files and raises anything in neither.
 
-All three were filed in 2019 as mitigation bypasses. glibc upstream does not treat them as security bugs and has released no fix, so there is no patched glibc to move to. Debian's tracker lists them as unfixed in every release and rates them `unimportant`.
+**Releases up to 1.10.1** were built on a distroless Debian base, and a scan of one reports that base's CVEs. The document used to carry statements for 56 of them. They described the Debian base only and were removed when the image moved; the document attested to each of those releases still has them.
 
-They have no VEX statement because none would be true. Each describes a weaker exploit mitigation in glibc itself, not a code path that can be shown absent or unreached, and OpenVEX has no justification for that. Leaving them visible is the accurate record.
-
-A finding outside both groups is new. If a fix exists it arrives with a base image update: the pinned digest is moved as new ones are published, and the next release ships it. One that still has no fix 14 days after publication is reviewed and ends up in one of the two groups above; a daily check compares a scan of the published image with both files and raises anything in neither.
+**Third-party software.** The image contains the Wolfi packages named in the lock file, each under its own upstream licence, alongside compose-lint (MIT) and PyYAML (MIT). The SBOM attached to the image lists them. compose-lint is not affiliated with or endorsed by the Wolfi project.
 
 ### Applying the OpenVEX document to your own scan
 

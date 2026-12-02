@@ -110,11 +110,13 @@ jobs:
           if echo "${code_changed}" | grep -qE '^(src/|tests/|scripts/|docs/|README\.md$|mkdocs\.yml$|pyproject\.toml$|requirements[.-].*lock$|action\.yml$|\.pre-commit-hooks\.yaml$|\.github/scripts/|\.github/workflows/ci\.yml$)'; then
             code=true
           fi
-          # .vex/ and tests/smoke/ are here because the OpenVEX base-image
-          # statements are only true of an image tests/smoke/assert_vex_claims.py
-          # has checked: a new statement, or a change to the check, has to
-          # build the image and run it.
-          if match '^(Dockerfile$|\.dockerignore$|requirements\.lock$|requirements-build\.lock$|pyproject\.toml$|src/|\.vex/|tests/smoke/)'; then
+          # docker/ holds the Wolfi package locks and signing key the
+          # Dockerfile installs from, so a lock refresh builds the image.
+          # .vex/ and tests/smoke/ are here because the OpenVEX pip
+          # statements are only true of an image
+          # tests/smoke/assert_pip_stripped.py has checked: a new statement,
+          # or a change to the check, has to build the image and run it.
+          if match '^(Dockerfile$|\.dockerignore$|docker/|requirements\.lock$|requirements-build\.lock$|pyproject\.toml$|src/|\.vex/|tests/smoke/)'; then
             docker=true
           fi
           # zizmor.yml and the composite action are zizmor inputs; a change
@@ -739,8 +741,8 @@ jobs:
       # The SBOM attestation publish.yml's docker-build asks BuildKit for,
       # with the same scanner pin. Nothing is pushed: the local exporter
       # writes the in-toto statement to a file. The check is what Docker
-      # Hub needs from it to match advisories: Debian packages that name
-      # their release, and compose-lint itself. A scanner bump that drops
+      # Hub needs from it to match advisories: Wolfi packages that name
+      # their distribution, and compose-lint itself. A scanner bump that drops
       # either fails here, before the tag. Runs before the Docker Hub login
       # below, so the build has no credential in reach. The cache is the
       # one docker-smoke's amd64 leg writes; this job only reads it.
@@ -755,24 +757,27 @@ jobs:
           sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           outputs: type=local,dest=${{ runner.temp }}/image-sbom
           cache-from: type=gha,scope=amd64
-      - name: Image SBOM lists Debian packages with their release
+      - name: Image SBOM lists Wolfi packages with their distribution
         env:
           SBOM: ${{ runner.temp }}/image-sbom/sbom.spdx.json
         run: |
           set -euo pipefail
           purls="$(jq -r '.predicate.packages[] | (.externalRefs // [])[]
             | select(.referenceType == "purl") | .referenceLocator' "${SBOM}")"
-          debs="$(grep -c '^pkg:deb/debian/' <<< "${purls}" || true)"
-          named="$(grep -cE '^pkg:deb/debian/.*[?&]distro=debian-[0-9]+' <<< "${purls}" || true)"
-          if [ "${debs}" -eq 0 ] || [ "${named}" -ne "${debs}" ]; then
-            echo "::error::Image SBOM has ${debs} Debian packages, ${named} of them naming a Debian release"
+          # The scanner writes several purls for one package, and only one
+          # of them names the distribution with its version, so count
+          # packages (name@version), not purls.
+          apks="$({ grep '^pkg:apk/wolfi/' <<< "${purls}" || true; } | sed 's/?.*//' | sort -u | wc -l)"
+          named="$({ grep -E '^pkg:apk/wolfi/.*[?&]distro=wolfi-[0-9]+' <<< "${purls}" || true; } | sed 's/?.*//' | sort -u | wc -l)"
+          if [ "${apks}" -eq 0 ] || [ "${named}" -ne "${apks}" ]; then
+            echo "::error::Image SBOM has ${apks} Wolfi packages, ${named} of them naming the distribution"
             exit 1
           fi
           if ! grep -q '^pkg:pypi/compose-lint@' <<< "${purls}"; then
             echo "::error::Image SBOM does not list compose-lint"
             exit 1
           fi
-          echo "Image SBOM lists ${debs} Debian packages, all naming their release, and compose-lint."
+          echo "Image SBOM lists ${apks} Wolfi packages, all naming the distribution, and compose-lint."
       # Same login, pre-seed and action pin as publish.yml's docker-scout.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -1595,20 +1600,6 @@ jobs:
             --entrypoint /venv/bin/python3 \
             -v "${PWD}/tests/smoke/assert_pip_stripped.py:/src/check.py:ro" \
             composelint/compose-lint:pr-smoke /src/check.py
-
-      # The OpenVEX document also declares a set of Debian base-image CVEs
-      # not_affected, in a form that names no package version and so keeps
-      # applying when the base image or compose-lint changes (ADR-012). This
-      # is what keeps those statements true: it runs compose-lint inside the
-      # image and fails when a fact one of them relies on stops holding, on
-      # the PR that changed it. A base digest bump changes the Dockerfile, so
-      # it runs here too. No --user: the check asserts the image's default.
-      - name: Image matches the OpenVEX base-image statements
-        run: |
-          docker run --rm \
-            --entrypoint /venv/bin/python3 \
-            -v "${PWD}/tests/smoke:/src/smoke:ro" \
-            composelint/compose-lint:pr-smoke /src/smoke/assert_vex_claims.py
 
   action-smoke:
     name: Smoke test action.yml

@@ -1,14 +1,14 @@
 name: Age-gate gcr/ghcr digest PRs
 
-# Merges Renovate's digest refreshes from gcr.io and ghcr.io (distroless,
-# the oss-fuzz builder, vhs) once they have aged the
+# Merges Renovate's digest refreshes from gcr.io and ghcr.io (the oss-fuzz
+# builder, vhs) once they have aged the
 # same three days the Docker Hub digests wait under Renovate's own
 # minimumReleaseAge gate (#1059).
 #
 # Why this exists: Renovate's docker datasource takes releaseTimestamp from
 # Docker Hub's tag_last_pushed and from nowhere else -- the OCI distribution
 # API exposes no publish time (renovatebot/renovate#39064, #38656), and
-# distroless's reproducible builds zero the image timestamps anyway -- so
+# a reproducible build zeroes the image timestamps anyway -- so
 # the three-day gate cannot be enforced on these images and
 # .github/renovate.json leaves them out of every automerge rule. They open
 # with `age-gated` (renovate.json labels exactly this set, so `manual-merge`
@@ -24,8 +24,8 @@ name: Age-gate gcr/ghcr digest PRs
 # threat model -- a compromised or broken release is usually pulled within
 # days of going public -- and a rebase no longer restarts the wait, because
 # a rebase does not change the image. Never `timeCreatedMs`: it comes from
-# the image config, which the publisher writes, and distroless's
-# reproducible builds set it to 0, which would read as fifty years old.
+# the image config, which the publisher writes, and a reproducible build
+# sets it to 0, which would read as fifty years old.
 #
 # The clock, fallback: the head commit's committer timestamp. "First time we
 # saw this digest" is never earlier than its publish time, so 72h from
@@ -77,7 +77,7 @@ name: Age-gate gcr/ghcr digest PRs
 #
 # Built to be deleted. If upstream Renovate gains a registry-agnostic
 # release timestamp (renovatebot/renovate#39064; the OCI `created` draft
-# #43566 cannot cover distroless, which publishes epoch-0 `created`), scope
+# #43566 cannot cover an image that publishes epoch-0 `created`), scope
 # these images back into the digest automerge rule in renovate.json and
 # remove this workflow and its docs/CI.md section.
 #

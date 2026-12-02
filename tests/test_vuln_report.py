@@ -292,9 +292,10 @@ def test_vex_gaps_are_the_in_scope_advisories_no_statement_names(
 def test_a_statement_for_another_package_neither_adds_nor_hides_a_gap(
     tmp_path: Path,
 ) -> None:
-    # The document also carries Debian base-image statements (#1365). The
-    # check diffs pip's advisory list against the statement names, so a name
-    # that is not a pip advisory must leave the result exactly as it was.
+    # The document has carried statements for other packages (the Debian
+    # base-image ones, #1365). The check diffs pip's advisory list against
+    # the statement names, so a name that is not a pip advisory must leave
+    # the result exactly as it was.
     vex = _vex("CVE-2025-8869", "CVE-2022-0563", "CVE-2010-4756")
     proc, out = run(tmp_path, CLEAN, vex=vex, osv=OSV_PIP, extra=FLOOR)
     assert proc.returncode == 0, proc.stderr
@@ -957,7 +958,7 @@ def test_the_real_open_findings_list_parses_and_matches_the_docs(
     assert rows == ids, "docs/verifying.md lists different open findings"
     pip = sum("subcomponents" in st["products"][0] for st in vex["statements"])
     total = len(vex["statements"])
-    assert (
-        f"carries {total} statements: {total - pip} for CVEs in the base image's "
-        f"Debian packages and {pip} for pip"
-    ) in section, "docs/verifying.md states different statement counts"
+    assert pip == total, "a statement that is not for pip needs its own docs line"
+    assert (f"carries {total} statements, all for pip") in section, (
+        "docs/verifying.md states different statement counts"
+    )

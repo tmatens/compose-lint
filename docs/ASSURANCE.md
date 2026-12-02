@@ -83,7 +83,7 @@ snippet.
 | 5 | Exfiltrate data from the linter or its host                     | Make the linter open a network connection                       | Product code performs no network I/O. Documented hardened `docker run` recipe pins `--network none` and is exercised in CI (`docker-smoke` matrix).                                            |
 | 6 | Compromise the linter via a poisoned dependency                 | Tampered package on PyPI                                         | All deps and dev-tools are hash-pinned in `requirements*.lock`; CI installs with `pip install --require-hashes`. Renovate updates lockfiles weekly; `pip-audit`, `dependency-review`, and OpenSSF Scorecard run continuously.   |
 | 7 | Substitute a malicious build of compose-lint downstream         | Tampered wheel or container image post-publish                  | PyPI dists are Sigstore-signed (PEP 740 attestations + GitHub Release `.sigstore.json` bundles, post-release verified by `verify-release-signatures`). Container manifests are cosign-signed; SLSA build provenance attached to every artifact; SBOM (SPDX) and OpenVEX attested to images. |
-| 8 | Compromise the runtime image                                    | Vulnerable shell / package manager / interpreter                 | Runtime image is `gcr.io/distroless/python3-debian13:nonroot` (no shell, no apt, UID 65532). Two-stage Dockerfile strips pip binaries from the runtime venv; only `.dist-info` is retained for SCA visibility. Documented hardened-run flags pin `--read-only --cap-drop ALL --security-opt no-new-privileges:true --user 65532:65532 --pids-limit 256`, all exercised in CI. See ADR-009. |
+| 8 | Compromise the runtime image                                    | Vulnerable shell / package manager / interpreter                 | Runtime image is Wolfi packages installed at locked versions into an empty root (no shell, no package manager, UID 65532). Two-stage Dockerfile strips pip binaries from the runtime venv; only `.dist-info` is retained for SCA visibility. Documented hardened-run flags pin `--read-only --cap-drop ALL --security-opt no-new-privileges:true --user 65532:65532 --pids-limit 256`, all exercised in CI. See ADR-045. |
 | 9 | Tamper with a release tag in transit                            | Push a malicious tag that triggers `publish.yml`                | `publish.yml` `verify-tag` requires the tag to be annotated (`git tag -s` produces this), reachable from `origin/main`, and (gated by `.github/allowed_signers`) cryptographically verified via `git verify-tag`. |
 
 ### Triage for a newly found gap
@@ -131,7 +131,7 @@ lands.
 
 ## Secure-design principles applied
 
-- **Least privilege.** Distroless `:nonroot` runtime; documented hardened
+- **Least privilege.** Shell-less nonroot runtime image; documented hardened
   `docker run` flags; CI workflows declare `permissions: {}` at the
   workflow level and grant per-job scopes only.
 - **Economy of mechanism.** PyYAML is the sole runtime dependency
