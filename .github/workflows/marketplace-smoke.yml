@@ -61,7 +61,7 @@ permissions: {}
 # bump-marketplace-smoke-pin seds this literal line, which does not care
 # where in the file it lives.
 env:
-  CL_RELEASE_TAG: v1.10.1
+  CL_RELEASE_TAG: v1.11.0
 
 jobs:
   # This workflow's whole point is to run moments after a publish — the
@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
 
       - name: Clean fixture should pass
-        uses: tmatens/compose-lint@5824be0b868aa9a53bc70af3e02d67701515b41d # v1.10.1
+        uses: tmatens/compose-lint@327c8f3e62925ed5f206fdef8a34b1b358d9946c # v1.11.0
         with:
           files: tests/smoke/clean.yml
           fail-on: high
@@ -131,7 +131,7 @@ jobs:
       - name: Insecure fixture should fail
         id: insecure
         continue-on-error: true
-        uses: tmatens/compose-lint@5824be0b868aa9a53bc70af3e02d67701515b41d # v1.10.1
+        uses: tmatens/compose-lint@327c8f3e62925ed5f206fdef8a34b1b358d9946c # v1.11.0
         with:
           files: tests/smoke/insecure.yml
           fail-on: high
