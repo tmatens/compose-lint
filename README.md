@@ -61,7 +61,7 @@ Every pip path needs Python 3.11+; the Docker image is self-contained.
 **Docker** — [composelint/compose-lint](https://hub.docker.com/r/composelint/compose-lint)
 
 ```bash
-docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.10.1
+docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.11.0
 ```
 
 The Docker image has no shell or package manager, is multi-arch, and runs
@@ -100,7 +100,7 @@ compose-lint --explain CL-0005
 Docker equivalent:
 
 ```bash
-docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.10.1 docker-compose.prod.yml
+docker run --rm -v "$(pwd):/src" composelint/compose-lint:1.11.0 docker-compose.prod.yml
 ```
 
 <details>
@@ -295,7 +295,7 @@ runs it against a live Forgejo.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/tmatens/compose-lint
-    rev: v1.10.1
+    rev: v1.11.0
     hooks:
       - id: compose-lint
 ```
