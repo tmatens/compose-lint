@@ -177,6 +177,17 @@ accepts it and grades the rest. The same holds for an included file's own
 `env_file:`, Compose reads those files in the `.env`'s place and so does
 compose-lint; one it cannot read is the same coverage gap.
 
+A `.env` that is a symbolic link leading nowhere is read the way Compose
+reads it. A link whose target is missing is ignored by Compose, which loads
+the project without it, so compose-lint treats it as absent. A link that
+loops, to itself or through other links, makes Compose refuse the project
+(`too many levels of symbolic links`), so nothing deploys from it. compose-lint
+grades the rest, says in a note that the link loops and was not read, and
+does not change the exit code. A looping `.env` beside an included file is
+ignored by Compose and is absent here too. A `compose.override.yml` that is a
+link leading nowhere is not merged by Compose and is not merged here.
+(Measured on Compose 5.5.0.)
+
 A `.env` that resolves outside the repository — a committed symlink to a
 file elsewhere on the machine — is not read at all, the same containment
 every other file a run opens gets, and is the same coverage gap. So is an

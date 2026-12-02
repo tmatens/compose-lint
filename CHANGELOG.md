@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A project's `.env` that is a link loop is named.** A `.env` that is a
+  symbolic link to itself, or part of a loop of links, was read as if the
+  project had no `.env`, and the run said nothing. Compose refuses to load
+  such a project, so no deployed stack was graded wrongly. The run now prints
+  a note naming the link. The exit code and the JSON and SARIF output are
+  unchanged. A `.env` link whose target is missing, a looping `.env` beside
+  an included file, and an override that is a link leading nowhere are all
+  ignored by Compose and stay absent here
+  ([What a run reads](docs/what-a-run-reads.md#a-sibling-env-is-read-because-compose-reads-it),
+  #1399).
+
 ## [1.11.0] - 2026-12-02
 
 ### Changed

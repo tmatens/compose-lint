@@ -17,7 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from compose_lint._safe_read import escapes_project, inside_git_dir, resolved
+from compose_lint._safe_read import (
+    escapes_project,
+    inside_git_dir,
+    is_link_loop,
+    resolved,
+)
 from compose_lint.config import config_search_dirs
 
 pytestmark = pytest.mark.skipif(
@@ -114,6 +119,97 @@ def test_a_looped_sibling_env_file_does_not_end_the_run(tmp_path: Path) -> None:
     result = _run(project, "compose.yml")
     _assert_no_internal_error(result)
     assert result.returncode == 0
+
+
+LOOPS = f"{DOTENV} is a symbolic link that loops"
+
+
+@pytest.mark.parametrize(
+    "links",
+    [{DOTENV: DOTENV}, {DOTENV: "b", "b": DOTENV}],
+    ids=["itself", "two-links"],
+)
+@pytest.mark.parametrize(
+    "args", [(), ("compose.yml",), ("-f", "compose.yml")], ids=["found", "named", "-f"]
+)
+def test_a_looped_project_env_file_is_named(
+    tmp_path: Path, links: dict[str, str], args: tuple[str, ...]
+) -> None:
+    """Compose refuses such a project, so it is said and the verdict stands."""
+    project = _project(tmp_path)
+    (project / "compose.yml").write_text(SERVICE, encoding="utf-8")
+    for name, target in links.items():
+        os.symlink(target, project / name)
+    result = _run(project, *args)
+    _assert_no_internal_error(result)
+    assert result.returncode == 0
+    assert LOOPS in result.stderr
+    assert "Compose refuses to load a project" in result.stderr
+    assert result.stderr.count(LOOPS) == 1
+
+
+def test_a_looped_project_env_file_keeps_json_clean(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    (project / "compose.yml").write_text(SERVICE, encoding="utf-8")
+    os.symlink(DOTENV, project / DOTENV)
+    result = _run(project, "--format", "json", "compose.yml")
+    assert result.returncode == 0
+    assert LOOPS in result.stderr
+    assert LOOPS not in result.stdout
+    assert result.stdout.lstrip().startswith("{")
+
+
+def test_no_env_does_not_look_at_a_looped_env_file(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    (project / "compose.yml").write_text(SERVICE, encoding="utf-8")
+    os.symlink(DOTENV, project / DOTENV)
+    result = _run(project, "--no-env", "compose.yml")
+    assert result.returncode == 0
+    assert LOOPS not in result.stderr
+
+
+def test_an_env_link_to_a_missing_target_is_absent(tmp_path: Path) -> None:
+    """Compose ignores it and loads the project, so there is nothing to say."""
+    project = _project(tmp_path)
+    (project / "compose.yml").write_text(SERVICE, encoding="utf-8")
+    os.symlink("missing", project / DOTENV)
+    result = _run(project, "compose.yml")
+    _assert_no_internal_error(result)
+    assert result.returncode == 0
+    assert "symbolic link" not in result.stderr
+
+
+def test_a_looped_env_file_beside_an_included_file_is_absent(tmp_path: Path) -> None:
+    """Compose ignores that one too. Only the project's own is refused."""
+    project = _project(tmp_path)
+    (project / "compose.yml").write_text(
+        "include: [sub/compose.yml]\n" + SERVICE, encoding="utf-8"
+    )
+    (project / "sub").mkdir()
+    (project / "sub" / "compose.yml").write_text(
+        "services:\n  b:\n    image: alpine:3.20\n", encoding="utf-8"
+    )
+    os.symlink(DOTENV, project / "sub" / DOTENV)
+    result = _run(project, "compose.yml")
+    _assert_no_internal_error(result)
+    assert result.returncode == 0
+    assert "symbolic link" not in result.stderr
+
+
+def test_is_link_loop_tells_a_loop_from_a_missing_target(tmp_path: Path) -> None:
+    os.symlink("loop", tmp_path / "loop")
+    os.symlink("b", tmp_path / "a")
+    os.symlink("a", tmp_path / "b")
+    os.symlink("missing", tmp_path / "dangling")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    os.symlink("file", tmp_path / "good")
+    assert is_link_loop(tmp_path / "loop") is True
+    assert is_link_loop(tmp_path / "a") is True
+    assert is_link_loop(tmp_path / "dangling") is False
+    assert is_link_loop(tmp_path / "good") is False
+    assert is_link_loop(tmp_path / "file") is False
+    assert is_link_loop(tmp_path / "absent") is False
+    assert is_link_loop(tmp_path / "nul\0byte") is False
 
 
 @pytest.mark.parametrize("named", ["compose.yml", "loopdir/compose.yml"])

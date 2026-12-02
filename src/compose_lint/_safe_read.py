@@ -138,6 +138,25 @@ def is_symlink(path: Path, *, unusable: bool | None = None) -> bool:
     return _answer(path, stat.S_IFLNK, follow=False, unusable=unusable)
 
 
+def is_link_loop(path: Path) -> bool:
+    """Whether ``path`` is a symbolic link that leads back into itself.
+
+    :func:`status` answers ``None`` for a loop, as ``pathlib`` does, so a loop
+    and a missing file look the same to every caller of it. Most callers want
+    that, since the open that follows reports the loop. A file that is found
+    rather than named has no open that follows, and for one of those Compose
+    tells the two apart: it ignores a ``.env`` link whose target is missing
+    and refuses the project for one that loops.
+    """
+    try:
+        os.stat(path)
+    except OSError as exc:
+        return exc.errno == errno.ELOOP or getattr(exc, "winerror", None) == 1921
+    except ValueError:
+        return False
+    return False
+
+
 def resolved(path: Path) -> Path:
     """``path.resolve()``, with a link loop answered the same on every Python.
 
