@@ -37,7 +37,7 @@ Output formats: human `text` (default), `json`, and `sarif` — SARIF uploads re
 
 ## This image
 
-- Built from [Wolfi](https://github.com/wolfi-dev/os) packages installed at locked versions into an empty root, multi-arch (`linux/amd64` + `linux/arm64`), nonroot UID 65532, no shell or package manager at runtime. The image contains third-party software under its own licences, listed in its SBOM.
+- No base image (`FROM scratch`): built from [Wolfi](https://github.com/wolfi-dev/os) packages installed at locked versions into an empty root, multi-arch (`linux/amd64` + `linux/arm64`), nonroot UID 65532, no shell or package manager at runtime. The image contains third-party software under its own licences, listed in its SBOM.
 - Every release ships SLSA build provenance, Sigstore attestations, and an [OpenVEX](https://openvex.dev/) document; Docker Scout scans the published image daily. To verify an image's signature, see [Verifying a release](https://tmatens.github.io/compose-lint/verifying/).
 - Tracked on [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tmatens/compose-lint) and [OpenSSF Best Practices](https://www.bestpractices.dev/projects/12472).
 - To run the container itself fully hardened, see [Running with full hardening](https://tmatens.github.io/compose-lint/running-hardened/).

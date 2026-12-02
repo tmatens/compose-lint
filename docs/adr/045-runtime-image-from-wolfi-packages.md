@@ -17,7 +17,8 @@ VEX applied. Distinct vulnerability IDs:
 
 The other bases, and why each was not chosen, are on the issue.
 
-**Decision:** The runtime image is Wolfi packages installed into an empty
+**Decision:** The runtime image has no base image. Its final stage is
+`FROM scratch`, and what it holds is Wolfi packages installed into an empty
 root, with Python 3.15. No shell, no package manager and no busybox are in
 it. It runs as UID 65532.
 
@@ -66,9 +67,10 @@ is also what ends the `debian:13-slim` build stage: Debian 13 has Python
 - *A shell, `apk` and busybox at runtime.* Solved: packages are installed
   into an empty root from another stage.
 - *Renovate cannot track apk versions.* Still true. The lock files are
-  outside Renovate, and `scripts/wolfi-lock.sh` moves them. A scheduled
-  workflow that opens the refresh as a pull request is to follow; until it
-  does the refresh is by hand (docs/CI.md, "Dependency updates").
+  outside Renovate. `wolfi-lock-refresh.yml` moves them instead: a daily
+  pull request takes each package to its newest build at least 72 hours
+  old and merges itself when the Docker smokes pass. `scripts/wolfi-lock.sh`
+  takes the newest builds by hand when a fix cannot wait (docs/CI.md).
 - *A pinned version becomes unbuildable once it leaves the repository.*
   Still true, and accepted. An old release cannot be rebuilt from its lock
   once a pinned build is gone. Published images are not affected. When the

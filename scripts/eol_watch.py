@@ -228,8 +228,8 @@ def build_watches(floor: str) -> list[Watch]:
             "python",
             "3.15",
             "Python the Docker image ships, a Wolfi package (ADR-045)",
-            anchor_file="Dockerfile",
-            anchor_pattern=r"python-3\.15\b",
+            anchor_file="docker/wolfi-runtime.lock",
+            anchor_pattern=r"python-3\.15=",
         ),
         Watch(
             "alpine-linux",

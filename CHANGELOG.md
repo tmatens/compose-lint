@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The Docker image is built from Wolfi packages and ships Python 3.15.**
-  It used to run on a distroless Debian base with Python 3.13. A scan of
+  It used to run on a distroless Debian base with Python 3.13. It now has
+  no base image: the final stage is `FROM scratch`, holding only the
+  packages named in the lock. A scan of
   the 1.10.0 image with no VEX applied reported about 104 findings from
   Grype and Trivy; the same release built this way reported 7 and 0. The
   image still has no shell and no package manager, runs as UID 65532, and
