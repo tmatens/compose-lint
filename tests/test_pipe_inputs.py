@@ -9,8 +9,8 @@ file: a ``privileged: true`` supplied through it deployed, and the run passed
 with nothing said.
 
 Reporting it as a coverage gap turns a run that passed into one that exits 2,
-so it is announced first (ADR-036): an ``unread_input`` warning in 1.9.1 and
-1.10.0 that changes no exit code, a gap in 1.11.0.
+so it was announced first (ADR-036): an ``unread_input`` warning in 1.9.1 and
+1.10.0 that changed no exit code, a gap from 1.11.0.
 
 The last test asks Compose itself, where one is installed, and holds the
 rule that found this: if Compose uses a file, compose-lint grades it or says
@@ -30,7 +30,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from compose_lint import cli
-from compose_lint.models import ENFORCED_IN
 from tests.oracle_harness import compose_argv, oracle_version
 
 if TYPE_CHECKING:
@@ -104,7 +103,7 @@ def _lint(
 
 @pytest.mark.parametrize("condition", ["pipe", "link-to-pipe"])
 @pytest.mark.parametrize("role", sorted(ROLES))
-def test_a_pipe_is_announced_and_changes_no_exit_code(
+def test_a_pipe_is_a_coverage_gap(
     role: str,
     condition: str,
     tmp_path: Path,
@@ -116,16 +115,15 @@ def test_a_pipe_is_announced_and_changes_no_exit_code(
 
     code, _out, err = _lint([], tmp_path, monkeypatch, capsys)
 
-    # The runway release: what exited 0 still does.
-    assert code == 0, err
-    warning = next(line for line in err.splitlines() if SAYS in line)
-    assert warning.startswith("Warning: ")
-    assert name in warning
-    assert f"compose-lint {ENFORCED_IN} reports this as a coverage gap" in warning
+    assert code == 2, err
+    said = next(line for line in err.splitlines() if SAYS in line)
+    assert said.startswith("Error: ")
+    assert name in said
+    assert "--allow-partial-coverage" in said
 
 
 @pytest.mark.parametrize("role", sorted(ROLES))
-def test_it_reaches_json_as_unread_input_and_not_as_an_error(
+def test_it_reaches_json_as_a_coverage_gap_error(
     role: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -136,25 +134,37 @@ def test_it_reaches_json_as_unread_input_and_not_as_an_error(
     code, out, _err = _lint(["--format", "json"], tmp_path, monkeypatch, capsys)
 
     log = json.loads(out)
-    assert code == 0
+    assert code == 2
+    assert [e["kind"] for e in log["errors"] if SAYS in e["message"]] == [
+        "coverage_gap"
+    ]
+    assert not [w for w in log["warnings"] if SAYS in w["message"]]
+
+
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_the_flag_that_accepts_a_gap_accepts_this_one(
+    role: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _build(tmp_path, role, "pipe")
+
+    code, out, err = _lint(
+        ["--allow-partial-coverage", "--format", "json"], tmp_path, monkeypatch, capsys
+    )
+
+    log = json.loads(out)
+    assert code == 0, err
     assert log["errors"] == []
     assert [w["kind"] for w in log["warnings"] if SAYS in w["message"]] == [
-        "unread_input"
+        "coverage_gap"
     ]
+    said = next(line for line in err.splitlines() if SAYS in line)
+    assert said.startswith("Warning: ")
 
 
-def test_the_flag_that_accepts_a_gap_has_nothing_to_accept_yet(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _build(tmp_path, "project-env", "pipe")
-
-    code, _out, err = _lint(["--allow-partial-coverage"], tmp_path, monkeypatch, capsys)
-
-    assert code == 0
-    assert SAYS in err
-
-
-def test_sarif_records_a_warning_and_a_successful_run(
+def test_sarif_records_an_error_and_a_failed_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _build(tmp_path, "override", "pipe")
@@ -162,14 +172,14 @@ def test_sarif_records_a_warning_and_a_successful_run(
     code, out, _err = _lint(["--format", "sarif"], tmp_path, monkeypatch, capsys)
 
     invocation = json.loads(out)["runs"][0]["invocations"][0]
-    assert code == 0
-    assert invocation["executionSuccessful"] is True
+    assert code == 2
+    assert invocation["executionSuccessful"] is False
     notes = invocation.get("toolExecutionNotifications", [])
-    assert [n["level"] for n in notes if SAYS in n["message"]["text"]] == ["warning"]
+    assert [n["level"] for n in notes if SAYS in n["message"]["text"]] == ["error"]
 
 
 @pytest.mark.parametrize("command", ["fix", "init"])
-def test_fix_and_init_say_it_too(
+def test_fix_and_init_say_it_and_do_not_fail_on_it(
     command: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -210,7 +220,7 @@ def test_dash_f_does_not_merge_an_override_so_a_pipe_is_not_one(
     "condition", ["absent", "regular", "dangling-link", "link-to-dev-null", "directory"]
 )
 @pytest.mark.parametrize("role", ["project-env", "included-env"])
-def test_what_is_not_a_pipe_is_not_announced(
+def test_what_is_not_a_pipe_is_not_reported_as_one(
     role: str,
     condition: str,
     tmp_path: Path,
@@ -315,30 +325,3 @@ def test_what_compose_uses_is_graded_or_said(
         assert graded or said, f"exit {code}, nothing graded or said:\n{err}"
     else:
         assert not graded
-
-
-# --- the runway ----------------------------------------------------------------
-
-
-def _release(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split(".")[:3])
-
-
-def test_the_announcement_ships_before_the_release_that_enforces_it() -> None:
-    # ADR-036: one release carries the warning, the next MINOR enforces it.
-    # This fails when the version is bumped to the release the warning names,
-    # which is the moment to check that the wait happened.
-    from compose_lint import __version__
-
-    assert _release(__version__) < _release(ENFORCED_IN), (
-        f"This is {__version__}, and warnings in it say {ENFORCED_IN} "
-        "enforces them (compose_lint.models.ENFORCED_IN): a named pipe "
-        "becomes a coverage gap, and a config link that cannot be followed "
-        "becomes a config error.\n"
-        f"  * If a release older than {ENFORCED_IN} shipped the warning, "
-        "enforce both now: remove the AnnouncedGap wrappers and add the "
-        "entries to the list in docs/compatibility.md, raise ConfigError "
-        "for the config link, and delete this test.\n"
-        f"  * If none did, {ENFORCED_IN} is the release that announces. Move "
-        "ENFORCED_IN to the MINOR after it."
-    )
