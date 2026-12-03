@@ -1,6 +1,6 @@
 # ADR-012: VEX Product Identifier and Author Allowlist
 
-**Status:** Accepted (revised after PR #143's first attempt did not suppress on Scout)
+**Status:** Superseded by [ADR-046](046-remove-the-openvex-document.md), which removes the document. This record still describes the document attested to releases 0.5.1 to 1.11.0.
 
 **Context:** compose-lint 0.5.1 shipped `.vex/compose-lint.openvex.json` declaring CVE-2025-8869 and CVE-2026-1703 as `not_affected` / `vulnerable_code_not_present` against the published container image, and wired `docker/scout-action`'s `vex-location` input on every step that scans the image (`scout-scan.yml`, `publish.yml`'s `docker-smoke`). After 0.5.1 shipped, Scout still flagged both CVEs and the post-merge code-scanning analysis kept alerts #82 and #83 open. PR #143 made two changes (registry alias + author override). Trivy honoured the result locally; the post-merge `scout-scan.yml` dispatch on commit `5abd036` showed Scout still flagging all three pip CVEs despite logging `Loaded 1 VEX document`. This ADR captures the revised decision after that empirical failure.
 

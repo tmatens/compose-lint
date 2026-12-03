@@ -45,8 +45,8 @@ pipeline, this is the page to read.
    - SLSA build provenance (`actions/attest-build-provenance`) per
      artifact.
    - SPDX SBOM attached to the GitHub Release.
-   - Container manifest signed with cosign; SBOM and OpenVEX attested
-     to the image manifest.
+   - Container manifest signed with cosign; SBOM attested to the image
+     manifest.
    - Verification commands and the OIDC identity to expect are in
      [.github/SECURITY.md](https://github.com/tmatens/compose-lint/blob/main/.github/SECURITY.md) §"Supply Chain".
 

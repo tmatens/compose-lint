@@ -302,9 +302,8 @@ Output is a single **rolling issue** labelled `fixable-vulns`:
   section and deliberately do not open or close the issue. Image findings
   with no fix are handled differently, below.
 
-It reads four sources: `pip-audit` over the dev lock, Docker Scout over the
-published `latest` image, pip's advisory list from OSV against the OpenVEX
-document, and zizmor's `known-vulnerable-actions` audit over `.github/` and
+It reads three sources: `pip-audit` over the dev lock, Docker Scout over the
+published `latest` image, and zizmor's `known-vulnerable-actions` audit over `.github/` and
 `action.yml`. The last is here because the `actionlint` job audits the
 workflows only when one changes, and an advisory against a pinned action
 nobody touched arrives with time, not with a diff. The audit is online-only;
@@ -313,13 +312,12 @@ the step fails if zizmor reports it ran offline, rather than list no actions.
 **Image findings with no fix get a decision, once.** The image scan above is
 `only-fixed`, so a CVE with no fix used to reach nobody: it became a
 code-scanning alert and nothing else. A second Scout scan, without that
-filter and with the OpenVEX document applied, lists everything the published
-image is still reported for. Each finding is then one of three things:
+filter, lists everything the published image is reported for. Each finding
+is then one of three things:
 
 - fixable, and already in the table above;
-- accepted as open in `.vex/open-findings.json`, with the reason no OpenVEX
-  justification is true of it (the same list `docs/verifying.md` shows
-  readers, held together by a test);
+- accepted as open in `docker/open-findings.json`, with the reason (the
+  same list `docs/verifying.md` shows readers, held together by a test);
 - undecided.
 
 An undecided finding becomes a line in the rolling issue, and opens it, when
@@ -333,14 +331,11 @@ Until both hold it is listed as not yet due. The publication date comes from
 OSV; a CVE with no OSV record has an unknown age and is treated as old.
 
 The same comparison runs the other way. An accepted entry is reported as
-stale when a fix appears, when the OpenVEX document gains a statement for
-it, or when both scans have stopped reporting it. A CVE reported although a
-statement names it is called out too: the scan ran with the document, so the
-statement did not match.
+stale when a fix appears or when both scans have stopped reporting it.
 
-The answer to an undecided finding is a `not_affected` statement whose claim
-was checked against the image, or an entry in `.vex/open-findings.json`.
-The script never makes that choice.
+The answer to an undecided finding is an entry in
+`docker/open-findings.json` with the reason it is left open. The script
+never writes that entry.
 
 Two properties are worth preserving if you edit it:
 
