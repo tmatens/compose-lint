@@ -112,11 +112,9 @@ jobs:
           fi
           # docker/ holds the Wolfi package locks and signing key the
           # Dockerfile installs from, so a lock refresh builds the image.
-          # .vex/ and tests/smoke/ are here because the OpenVEX pip
-          # statements are only true of an image
-          # tests/smoke/assert_pip_stripped.py has checked: a new statement,
-          # or a change to the check, has to build the image and run it.
-          if match '^(Dockerfile$|\.dockerignore$|docker/|requirements\.lock$|requirements-build\.lock$|pyproject\.toml$|src/|\.vex/|tests/smoke/)'; then
+          # tests/smoke/ is here because a change to a check that runs inside
+          # the image has to build the image and run it.
+          if match '^(Dockerfile$|\.dockerignore$|docker/|requirements\.lock$|requirements-build\.lock$|pyproject\.toml$|src/|tests/smoke/)'; then
             docker=true
           fi
           # zizmor.yml and the composite action are zizmor inputs; a change

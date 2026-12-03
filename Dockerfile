@@ -102,12 +102,12 @@ RUN python3 -m venv /build-venv \
 # upgraded to the latest release before stripping (the sanctioned
 # always-latest pip bootstrap exception, see AGENTS.md), so the retained
 # .dist-info reports a patched version: genuine remediation, not
-# evasion. The OpenVEX document still backstops any residual or
-# not-yet-fixed pip CVE (e.g. CVE-2026-3219). Python 3.15 venvs do not
-# ship setuptools or wheel by default, so pip is the only ambient
-# package to remove. tests/smoke/assert_pip_stripped.py asserts both
-# halves (code gone, .dist-info kept) in the PR and release Docker
-# smokes, so the VEX justification cannot go stale without a red run.
+# evasion. A pip CVE with no fixed release yet shows up in a scan of the
+# image and is handled like any other image finding (ADR-046). Python
+# 3.15 venvs do not ship setuptools or wheel by default, so pip is the
+# only ambient package to remove. tests/smoke/assert_pip_stripped.py
+# asserts both halves (code gone, .dist-info kept) in the PR and release
+# Docker smokes.
 
 # --- runtime stage: the Wolfi root, nonroot by default ---
 FROM scratch

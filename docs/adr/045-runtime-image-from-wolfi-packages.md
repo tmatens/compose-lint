@@ -97,7 +97,10 @@ the base, along with that script and the three Debian glibc entries in
 `.vex/open-findings.json`. The six pip statements stay: they are about the
 venv, not the base, and `tests/smoke/assert_pip_stripped.py` still checks
 them in every image built. Releases up to 1.10.1 keep the document that was
-attested to them.
+attested to them. *The six pip statements and the rest of the document were
+removed after 1.11.0
+([ADR-046](046-remove-the-openvex-document.md)), and the open-findings list
+moved to `docker/open-findings.json`.*
 
 **Licensing:** the Wolfi build recipes are Apache 2.0 and each package is
 under its upstream licence

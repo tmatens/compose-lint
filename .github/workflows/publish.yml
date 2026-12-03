@@ -550,20 +550,6 @@ jobs:
           only-severities: critical
           exit-code: false
           sarif-file: scout-results.sarif
-          # Honor the OpenVEX document for this release. Smoke scans the
-          # locally-built image, which has no registry manifest for Scout
-          # to discover cosign attestations on, so point at the file
-          # directly. The pip CVEs (CVE-2025-8869, CVE-2026-1703,
-          # CVE-2026-3219) against pip 25.1.1 are marked not_affected /
-          # vulnerable_code_not_present — see
-          # .vex/compose-lint.openvex.json and ADR-012.
-          vex-location: .vex/compose-lint.openvex.json
-          # Override Scout's default vex-author allowlist
-          # (`<.*@docker.com>`) so our maintainer-authored statements
-          # are not silently dropped. `.*` accepts any author and is
-          # safe because the document is also cosign-attested to the
-          # image manifest. See ADR-012.
-          vex-author: .*
 
       # The gate. A non-zero exit is a real critical finding and must
       # block the release. No `sarif-file` — the scan above already wrote
@@ -576,9 +562,6 @@ jobs:
           image: local://composelint/compose-lint:scout
           only-severities: critical
           exit-code: true
-          # Same OpenVEX document and author override as the scan above.
-          vex-location: .vex/compose-lint.openvex.json
-          vex-author: .*
 
       # `always()` is gated on the SARIF existing so a Scout step that
       # fails before writing it surfaces as one error instead of cascading
@@ -729,9 +712,8 @@ jobs:
       name: dockerhub
       url: https://hub.docker.com/r/composelint/compose-lint
     steps:
-      # Checkout provides .vex/compose-lint.openvex.json for the
-      # OpenVEX attestation step further down, and the full tag list the
-      # image-tag step compares against. The digests land in /tmp/digests
+      # Checkout provides the full tag list the image-tag step compares
+      # against. The digests land in /tmp/digests
       # (outside $GITHUB_WORKSPACE) so checkout and download-artifact do not
       # collide.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -826,7 +808,7 @@ jobs:
           DIGEST: ${{ steps.inspect.outputs.digest }}
         # Backs off rather than retrying at a fixed 15s: a flake here lands
         # after the image is pushed and signed, and blocks the GitHub Release,
-        # SBOM/VEX and pin PR until someone re-runs the job.
+        # SBOM and pin PR until someone re-runs the job.
         run: |
           delays=(10 20 40 80)
           for attempt in 1 2 3 4 5; do
@@ -868,21 +850,6 @@ jobs:
           DIGEST: ${{ steps.inspect.outputs.digest }}
         run: |
           cosign attest --yes --type spdxjson --predicate sbom.spdx.json \
-            "composelint/compose-lint@${DIGEST}"
-      - name: Attest OpenVEX to image
-        # Attach the OpenVEX document as an in-toto attestation on the
-        # image manifest, signed with this workflow's identity. No scanner
-        # applies it by default. Tested on 1.8.2: Trivy 0.76 finds it when
-        # run with `--vex oci`; Grype 0.122 and Docker Scout 1.30 do not
-        # discover it and need the document passed as a file, and Scout
-        # also needs `--vex-author`. docs/verifying.md has the commands.
-        # Predicate type `openvex` is a known cosign shortname mapped to
-        # https://openvex.dev/ns/v0.2.0.
-        env:
-          DIGEST: ${{ steps.inspect.outputs.digest }}
-        run: |
-          cosign attest --yes --type openvex \
-            --predicate .vex/compose-lint.openvex.json \
             "composelint/compose-lint@${DIGEST}"
 
   # Sync the Docker Hub repository overview (long description shown on the
@@ -969,15 +936,11 @@ jobs:
             exit 1
           fi
       - name: Create GitHub Release
-        # Attach wheels, sdist, Sigstore bundles, SBOM, SLSA build
-        # provenance (.intoto.jsonl), and the OpenVEX document as release
-        # assets. OpenSSF Scorecard's Signed-Releases check scans the last
-        # 5 GitHub releases for accompanying signature files (`.sigstore`,
-        # `.sig`, `.asc`, `.intoto.jsonl`) alongside distributions. The
-        # VEX document (`.vex/compose-lint.openvex.json`) lets downstream
-        # scanners apply `not_affected` justifications for CVEs whose
-        # vulnerable code has been removed from the runtime image (see
-        # Dockerfile post-install cleanup).
+        # Attach wheels, sdist, Sigstore bundles, SBOM and SLSA build
+        # provenance (.intoto.jsonl) as release assets. OpenSSF
+        # Scorecard's Signed-Releases check scans the last 5 GitHub
+        # releases for accompanying signature files (`.sigstore`, `.sig`,
+        # `.asc`, `.intoto.jsonl`) alongside distributions.
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -986,8 +949,7 @@ jobs:
             --title "${TAG}" \
             --notes-file notes.md \
             --verify-tag \
-            dist/*.whl dist/*.tar.gz signatures/* sbom.spdx.json provenance/* \
-            .vex/compose-lint.openvex.json
+            dist/*.whl dist/*.tar.gz signatures/* sbom.spdx.json provenance/*
 
   # Post-release canary: download the just-attached Sigstore bundles from
   # the GitHub Release and cryptographically verify each one against the

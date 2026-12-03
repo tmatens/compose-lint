@@ -1,0 +1,4 @@
+{
+  "description": "Image findings that are known and have no fix to take, each with the reason it is left open. The daily vulnerability report compares this list with a scan of the published image; docs/verifying.md lists the same CVEs for readers. Empty since the image moved off the Debian base (ADR-045).",
+  "findings": []
+}

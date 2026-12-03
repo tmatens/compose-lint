@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The Docker image no longer carries an OpenVEX document.** Releases
+  0.5.1 to 1.11.0 attested one to the image and attached it to the GitHub
+  Release. At 1.11.0 it held six statements, all for pip, and none changed
+  a scan result, because the image already has a pip release with every
+  fix. Later releases have no document, so `cosign verify-attestation
+  --type openvex` finds nothing on them. Older releases keep theirs. A
+  finding left open is listed with its reason in
+  [What a scan of the image reports](docs/verifying.md#what-a-scan-of-the-image-reports)
+  ([ADR-046](docs/adr/046-remove-the-openvex-document.md), #1442).
+
 ### Fixed
 
 - **A project's `.env` that is a link loop is named.** A `.env` that is a

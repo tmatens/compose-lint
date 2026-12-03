@@ -244,7 +244,6 @@ include = [
     "/scripts/",
     "/.github/",
     "/.githooks/",
-    "/.vex/",
     "/action.yml",
     "/pyproject.toml",
     "/README.md",

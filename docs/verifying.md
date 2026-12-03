@@ -30,7 +30,7 @@ cosign verify \
   composelint/compose-lint:latest
 ```
 
-The image also carries an SPDX SBOM and an OpenVEX document, attested with the same identity. `cosign verify-attestation` needs `--type` to find them:
+The image also carries an SPDX SBOM, attested with the same identity. `cosign verify-attestation` needs `--type` to find it:
 
 ```bash
 cosign verify-attestation --type spdxjson \
@@ -39,27 +39,27 @@ cosign verify-attestation --type spdxjson \
   "composelint/compose-lint:${VERSION}"
 ```
 
-Use `--type openvex` for the VEX document.
-
 From the release after 1.8.2, the image index also holds an SBOM that BuildKit wrote during the build, next to the build provenance. It is there so Docker Hub's Vulnerabilities column has an SBOM to read. It is not signed with the identity above, so verify the cosign one.
 
 ## What a scan of the image reports
 
 From the release after 1.10.1 the image is built from [Wolfi](https://github.com/wolfi-dev/os) packages, installed at the versions listed in [`docker/wolfi-runtime.lock`](https://github.com/tmatens/compose-lint/blob/main/docker/wolfi-runtime.lock). The package database and `/etc/os-release` are kept in the image, so a scanner identifies each package and matches it against Wolfi's own advisory data. [ADR-045](adr/045-runtime-image-from-wolfi-packages.md) records what four scanners reported when the base was chosen.
 
-**Marked `not_affected` in the OpenVEX document.** [`.vex/compose-lint.openvex.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/compose-lint.openvex.json) carries 6 statements, all for pip, whose code is stripped from the image while its metadata is kept so scanners can still identify it. Each statement's `impact_statement` says why the CVE does not apply and what was checked. A scanner leaves these out of its results once it is given the document, and lists them otherwise. [Applying the OpenVEX document to your own scan](#applying-the-openvex-document-to-your-own-scan) has the commands. A smoke test run inside every image built re-checks that pip's code is absent.
+**Open, with no fix to take.** None at present. A finding that has no fix is recorded, with the reason, in [`docker/open-findings.json`](https://github.com/tmatens/compose-lint/blob/main/docker/open-findings.json), and listed here.
 
-**Open, with no fix to take.** None at present. A finding that has no fix and no true justification is recorded, with the reason, in [`.vex/open-findings.json`](https://github.com/tmatens/compose-lint/blob/main/.vex/open-findings.json), and listed here.
+Any other finding is new. If a fix exists it arrives with a package update: the lock file is refreshed as Wolfi publishes new builds, and the next release ships it. One that still has no fix 14 days after publication is reviewed and added to the list above; a daily check compares a scan of the published image with that list and raises anything missing from it.
 
-A finding outside both groups is new. If a fix exists it arrives with a package update: the lock file is refreshed as Wolfi publishes new builds, and the next release ships it. One that still has no fix 14 days after publication is reviewed and ends up in one of the two groups above; a daily check compares a scan of the published image with both files and raises anything in neither.
+**pip.** The image keeps pip's metadata and none of its code, so a scanner still identifies pip and reports a CVE against it when the installed version is affected. The build upgrades pip to the newest release first, so a fixed CVE does not match. A pip CVE that has no fixed release yet is reported like any other finding and handled as above, although the code it describes is not in the image. A smoke test run inside every image built checks that pip's code is absent.
 
-**Releases up to 1.10.1** were built on a distroless Debian base, and a scan of one reports that base's CVEs. The document used to carry statements for 56 of them. They described the Debian base only and were removed when the image moved; the document attested to each of those releases still has them.
+**Releases 0.5.1 to 1.11.0** have an OpenVEX document attested to the image, which marked CVEs a scanner reported as `not_affected`. By 1.11.0 it held six statements, all for pip, and none matched a finding, because the image already carried a pip release with every fix. Later releases have no document ([ADR-046](adr/046-remove-the-openvex-document.md)). [Applying the OpenVEX document of an older release](#applying-the-openvex-document-of-an-older-release) has the commands for the releases that carry one.
+
+**Releases up to 1.10.1** were built on a distroless Debian base, and a scan of one reports that base's CVEs. The document attested to each of those releases has statements for that base, 56 of them at 1.10.1.
 
 **Third-party software.** The image contains the Wolfi packages named in the lock file, each under its own upstream licence, alongside compose-lint (MIT) and PyYAML (MIT). The SBOM attached to the image lists them. compose-lint is not affiliated with or endorsed by the Wolfi project.
 
-### Applying the OpenVEX document to your own scan
+### Applying the OpenVEX document of an older release
 
-No scanner applies the document by default. These commands were tested on 1.8.2 with Trivy 0.76, Grype 0.122, Docker Scout 1.30 and OSV-Scanner 2.7.
+This applies to releases 0.5.1 to 1.11.0, so set `VERSION` to one of them. No scanner applies the document by default. These commands were tested on 1.8.2 with Trivy 0.76, Grype 0.122, Docker Scout 1.30 and OSV-Scanner 2.7.
 
 Trivy can find the attested document itself:
 
@@ -134,7 +134,8 @@ Every image listed here is signed, and every release on PyPI carries PyPI's atte
 
 | Releases | Image signing identity | Image SBOM | Image VEX | Wheel Sigstore bundle | SLSA provenance |
 | --- | --- | --- | --- | --- | --- |
-| 0.5.1 on | `publish.yml@refs/tags/vX.Y.Z` | yes | yes | yes | yes |
+| After 1.11.0 | `publish.yml@refs/tags/vX.Y.Z` | yes | no | yes | yes |
+| 0.5.1 – 1.11.0 | `publish.yml@refs/tags/vX.Y.Z` | yes | yes | yes | yes |
 | 0.4.1 – 0.5.0 | `publish.yml@refs/tags/vX.Y.Z` | yes | no | yes | yes |
 | 0.3.7 – 0.4.0 | `publish.yml@refs/tags/vX.Y.Z` | yes | no | yes | no |
 | 0.3.6 | `publish.yml@refs/tags/v0.3.6` | yes | no | no | no |
