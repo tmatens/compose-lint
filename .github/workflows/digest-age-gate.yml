@@ -60,10 +60,21 @@ name: Age-gate gcr/ghcr digest PRs
 # age window, so a daily rebuild upstream does not mean a daily merge
 # here). The open-catchup job then opens one PR per image on
 # age-gate/<image>, authored by github-actions[bot] and labelled age-gated,
-# with the same PAT the merge uses so ci-ok runs on it. The gate selects
-# that PR like any other, aged by construction (its body records the
-# clock and age the selection saw; a commit by anyone else refuses it),
-# and merges it pinned to head once every check is green. A catch-up PR
+# with the same PAT the merge uses so ci-ok runs on it, waits in the same
+# job for every check on the head it pushed, and merges it pinned to that
+# head once they are green. Opening and merging in one run is deliberate:
+# a catch-up left for the next scheduled run waits for however late that
+# run is (see "Hourly" below), and by then a newer digest may have aged.
+# One the job could not merge (a check still running when it gave up, no
+# PAT) stays open and the gate selects it like any other PR, aged by
+# construction (its body records the clock and age the selection saw; a
+# commit by anyone else refuses it). An open catch-up that is green merges
+# as it stands, even when a newer digest of the same image has aged since:
+# moving it to that digest would restart its checks and merge nothing in
+# this run, and a gate that runs about as often as upstream rebuilds would
+# move it on every run and never merge. The newer digest gets its own
+# catch-up once the spacing above allows. An open catch-up that is not
+# green is moved to the newest aged digest instead. A catch-up PR
 # whose base line no longer matches main (anything else moved the image
 # first) is closed, never merged: it would pin a digest older than main.
 # Renovate then conflicts, rebases on its next run, and keeps proposing
@@ -74,6 +85,9 @@ name: Age-gate gcr/ghcr digest PRs
 #
 # Hourly, so an aged PR merges within the hour instead of waiting up to a day
 # for the next run -- a day in which a newer digest can land and restart it.
+# That is the schedule asked for, not the one delivered: GitHub starts
+# scheduled workflows late and drops some, and this one has gone most of a
+# day between runs. Nothing here may depend on a second run arriving soon.
 #
 # Built to be deleted. If upstream Renovate gains a registry-agnostic
 # release timestamp (renovatebot/renovate#39064; the OCI `created` draft
@@ -97,7 +111,11 @@ name: Age-gate gcr/ghcr digest PRs
 # Red, conflicting, draft or hand-touched PRs are left alone and get
 # `manual-merge` added (removed again once the PR is clean), so the "what
 # needs me" query stays truthful; a PR with a check still running, or
-# whose digest is still too young, is simply waited for. Selection covers
+# whose digest is still too young, is simply waited for. A PR with no
+# check at all an hour after its head was pushed is not waiting on
+# anything: GitHub never started its workflows, no later run of this gate
+# will start them, and it is classed with the ones a human has to act on
+# (closing and reopening the PR starts them). Selection covers
 # Renovate's PRs (head renovate/*, every commit by renovate[bot]) and the
 # gate's own catch-up PRs (head age-gate/*, every commit by
 # github-actions[bot]); both carry age-gated. "Red" means any
@@ -218,7 +236,8 @@ jobs:
           # Each refusal is also classed: `human` (red, conflict, draft, fork,
           # hand-touched) gets the manual-merge label below; `wait` (checks
           # still running, merge state not settled, not aged yet, stalled)
-          # does not. A stall is a wait with one comment.
+          # does not. A stall is a wait with one comment. A head with no
+          # check at all after an hour is `human`: nothing is running.
           jq -r --argjson now "${now}" --argjson min_hours "${MIN_AGE_HOURS}" --argjson stall_days "${STALL_DAYS}" \
             --slurpfile uploads uploads.json '
             ($uploads[0] | map({key: (.number | tostring), value: .uploaded_ms}) | from_entries) as $up
@@ -259,6 +278,9 @@ jobs:
               if (checks | any(check_red)) then "red"
               elif (ci_ok_green | not) or (checks | any(check_pending)) then "running"
               else "green" end;
+            # No check at all, an hour after the head was pushed, on a PR
+            # that could run them (GitHub starts none on a conflict).
+            def never_checked: (checks | length) == 0 and ($now - committed) >= 3600 and .mergeStateStatus != "DIRTY";
             def has_manual: [.labels[]?.name] | index("manual-merge") != null;
             def verdict:
               if ((.headRefName | startswith("renovate/")) or catchup) | not then ["human", "head branch is not renovate/* or age-gate/*"]
@@ -267,6 +289,7 @@ jobs:
               elif .isCrossRepository then ["human", "head is in a fork"]
               elif (owner as $o | [.commits[].authors[].login] | all(. == $o)) | not then ["human", "a commit is not authored by \(owner)"]
               elif ci_state == "red" then ["human", "a check failed on the head commit: \(red_checks)"]
+              elif never_checked then ["human", "no check has started on the head commit; close and reopen the PR to start them"]
               elif ci_state == "running" then ["wait", "a check has not completed on the head commit"]
               elif .mergeStateStatus == "DIRTY" then ["human", "merge state is DIRTY (conflict)"]
               elif .mergeStateStatus != "CLEAN" then ["wait", "merge state is \(.mergeStateStatus), not CLEAN"]
@@ -359,7 +382,8 @@ jobs:
           # than MIN_AGE_HOURS after the last change to that image on main.
           # It reports in the summary and hands the open-catchup job the
           # list, unless a catch-up PR for that image is already open and
-          # pins the same digest. A catch-up PR whose base line no longer
+          # either pins the same digest or is eligible to merge in this
+          # run. A catch-up PR whose base line no longer
           # matches main is stale (something else moved the image first):
           # it is closed here and dropped from the eligible list, because
           # merging it would pin a digest older than main (#1152).
@@ -479,6 +503,12 @@ jobs:
                 open_ref=$(gh api "repos/${GH_REPO}/pulls/${open_n}/files" --jq '.[].patch // empty' | refs_in_patch | grep -F "${image}@" | head -n 1 || true)
               fi
               if [ "${open_ref}" = "${ref}" ]; then decision="open-already"; reason="catch-up #${open_n} already pins ${ref##*@sha256:}"; break; fi
+              # An open catch-up this run is about to merge is not moved to
+              # the newer digest: the push would restart its checks and fail
+              # the merge on its head pin, so the run would merge nothing.
+              if [ -n "${open_n}" ] && jq -e --argjson n "${open_n}" 'any(.[]; .number == $n)' <<< "[${eligible}]" > /dev/null; then
+                decision="merge-first"; reason="catch-up #${open_n} is green and merges in this run as it stands; ${ref##*@sha256:} aged ${age}h (${clock}) and waits for the spacing after that merge"; break
+              fi
               decision="would-open"; reason="${ref} aged ${age}h (${clock}), present, main last changed ${gap}h ago"
               jq -nc --argjson source "${n}" --arg image "${image}" --arg ref "${ref}" --arg file "${file}" \
                 --arg slug "${slug}" --arg clock "${clock}" --argjson age "${age}" \
@@ -510,8 +540,12 @@ jobs:
     needs: select
     if: needs.select.outputs.catchups != '[]' && inputs.dry-run != true
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    # The wait for the PR's checks is capped at WAIT_MINUTES below; this is
+    # that plus the steps around it.
+    timeout-minutes: 30
     permissions:
+      # Reads main for the commit, and fetches the `$/` self-repository
+      # action. The push, the PR and the merge all use the PAT.
       contents: read
     strategy:
       max-parallel: 1
@@ -524,6 +558,7 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Open or update the catch-up PR
+        id: open
         env:
           GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
           GH_REPO: ${{ github.repository }}
@@ -573,7 +608,110 @@ jobs:
           else
             url=$(gh pr create --base main --head "${branch}" --title "${title}" --body "${body}" --label age-gated)
             echo "- opened ${url} for ${REF}" >> "${GITHUB_STEP_SUMMARY}"
+            existing="${url##*/}"
           fi
+          [[ "${existing}" =~ ^[0-9]+$ ]] || { echo "::error::could not read the catch-up PR number from ${existing}"; exit 1; }
+          {
+            echo "number=${existing}"
+            echo "head=$(git rev-parse HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+      # The same test the select job applies to any PR (ci-ok green, no
+      # check red, none running, merge state CLEAN), asked of the head this
+      # job just pushed until it settles. Left for a later run: checks still
+      # running at the cap, a red check (select labels it), a head that is
+      # no longer the one pushed here, and no check at all -- GitHub did not
+      # start the PR's workflows, which a later run cannot fix either.
+      - name: Wait for every check on the pushed head
+        id: wait
+        if: steps.open.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.open.outputs.number }}
+          HEAD: ${{ steps.open.outputs.head }}
+          WAIT_MINUTES: "20"
+          # How long a head may show no check at all before that is the answer.
+          START_MINUTES: "5"
+        run: |
+          set -euo pipefail
+          # No apostrophes in the program: it is a single-quoted shell string.
+          state_of() {
+            gh pr view "${PR}" --json headRefOid,mergeStateStatus,statusCheckRollup | jq -r --arg head "${HEAD}" '
+              def checks: [.statusCheckRollup[]?];
+              def check_red:
+                (.status != null and .status == "COMPLETED"
+                  and ((.conclusion | IN("SUCCESS", "SKIPPED", "NEUTRAL")) | not))
+                or (.state != null and ((.state | IN("SUCCESS", "PENDING", "EXPECTED")) | not));
+              def check_pending:
+                (.status != null and .status != "COMPLETED")
+                or (.state != null and (.state | IN("PENDING", "EXPECTED")));
+              if .headRefOid != $head then "moved"
+              elif (checks | length) == 0 then "none"
+              elif (checks | any(check_red)) then "red"
+              elif (checks | any(.name == "ci-ok" and .status == "COMPLETED" and .conclusion == "SUCCESS") | not)
+                or (checks | any(check_pending)) then "running"
+              elif .mergeStateStatus != "CLEAN" then "settling"
+              else "green" end'
+          }
+          state=""
+          while :; do
+            state=$(state_of || echo "unread")
+            case "${state}" in green | red | moved) break ;; esac
+            if [ "${state}" = "none" ] && [ "${SECONDS}" -ge "$((START_MINUTES * 60))" ]; then break; fi
+            if [ "${SECONDS}" -ge "$((WAIT_MINUTES * 60))" ]; then break; fi
+            sleep 20
+          done
+          echo "state=${state}" >> "${GITHUB_OUTPUT}"
+          echo "- #${PR} checks: \`${state}\`" >> "${GITHUB_STEP_SUMMARY}"
+          case "${state}" in
+            green) ;;
+            none)
+              echo "::warning::no check started on catch-up #${PR} within ${START_MINUTES} minutes of the push, so GitHub did not start its pull_request workflows. Close and reopen the PR to start them; the gate merges it on a later run once they are green." ;;
+            moved)
+              echo "::warning::catch-up #${PR} is no longer at the head this job pushed (${HEAD:0:7}); it is left for the next run to evaluate." ;;
+            *)
+              echo "::warning::catch-up #${PR} is not mergeable yet (${state}); it stays open and the next run evaluates it." ;;
+          esac
+      - name: Leave the audit trail on the PR
+        if: steps.wait.outputs.state == 'green'
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.open.outputs.number }}
+          HEAD: ${{ steps.open.outputs.head }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "${PR}" --body "Age-gated merge: it is the gate's own catch-up PR, opened for a digest that had already aged ${MIN_AGE_HOURS}h (the PR body records the clock), so this is the same wait Docker Hub digests get from Renovate's \`minimumReleaseAge\`; \`ci-ok\` is green and the PR is clean. Merging it pinned to head \`${HEAD:0:7}\`; see \`digest-age-gate.yml\` ([run](${RUN_URL}))." \
+            || echo "::warning::could not comment on #${PR}; merging anyway"
+      - name: Merge, pinned to the head this job pushed
+        id: arm
+        if: steps.wait.outputs.state == 'green'
+        uses: $/.github/actions/arm-auto-merge
+        with:
+          pull-request: ${{ steps.open.outputs.number }}
+          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          expected-head: ${{ steps.open.outputs.head }}
+          note: It is the age gate's catch-up PR; merge it by hand or wait for the next run.
+      - name: Record the outcome (and disarm if it only armed)
+        if: steps.wait.outputs.state == 'green'
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ steps.arm.outputs.result }}
+          PR: ${{ steps.open.outputs.number }}
+        run: |
+          echo "- #${PR}: \`${RESULT}\`" >> "${GITHUB_STEP_SUMMARY}"
+          case "${RESULT}" in
+            merged-direct) ;;
+            armed|already-armed)
+              # Same rule as the merge job: this gate never leaves a PR
+              # armed. The select job decides on its next run.
+              gh pr merge "${PR}" --disable-auto \
+                || echo "::error::could not disarm auto-merge on #${PR} -- disarm it by hand (Disable auto-merge on the PR)"
+              echo "::warning::#${PR} was no longer clean when the merge ran; auto-merge was armed and has been disarmed again. It is re-evaluated on the next run." ;;
+            *)
+              echo "::warning::#${PR} did not merge (${RESULT}); it stays open, age-gated, and is re-evaluated on the next run." ;;
+          esac
 
   merge:
     name: "Merge #${{ matrix.number }}"

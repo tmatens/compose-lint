@@ -870,7 +870,10 @@ comment is posted once per PR (the gate reads the PR's comments before
 posting), and the gate merges the PR by itself in the first quiet 72h. The
 gate runs hourly rather than daily for the same reason: a daily run added
 up to a day to every wait, a day in which a newer digest could land and
-restart it.
+restart it. Hourly is the schedule asked for, not the one delivered:
+GitHub starts scheduled workflows late and drops some, and this one has
+gone most of a day between runs, so nothing in the gate may depend on a
+second run arriving soon.
 
 Selection is conjunctive and the step summary shows every candidate with
 its decision: author `renovate[bot]`, head `renovate/*`, label
@@ -888,7 +891,11 @@ must not merge past a red check because the check was optional. A
 red, conflicting, draft or hand-touched PR is left alone and gets
 `manual-merge` added (removed again once it is clean), so the "what needs
 me" query stays truthful; a PR with a check still running, or whose
-digest is still too young, stalled or not, is simply waited for. To hold one back deliberately, convert it to a draft. A dry
+digest is still too young, stalled or not, is simply waited for. A PR
+with no check at all an hour after its head was pushed is not waiting on
+anything: GitHub never started its workflows and no later run of the gate
+will, so it is classed with the ones a person has to act on (closing and
+reopening the PR starts them). To hold one back deliberately, convert it to a draft. A dry
 run touches no labels.
 
 The merge is the shared `arm-auto-merge` action with `expected-head` set
@@ -926,13 +933,27 @@ have written.
 The `open-catchup` job then opens one PR per image on `age-gate/<image>`,
 authored by `github-actions[bot]`, labelled `age-gated`, with the same PAT
 the merge uses so `ci-ok` runs on it; its body records the source PR, the
-clock and the age the selection saw. The gate selects that PR like any
-other (head `age-gate/*`, every commit by `github-actions[bot]`, every
-check green, `CLEAN`) and treats it as aged by construction. A catch-up
-PR whose base line no longer matches `main` (anything else moved the
-image first) is closed, never merged, since it would pin a digest older
-than `main`; an open one that pins the same digest is left alone, and one
-that pins an older candidate is updated in place. After a catch-up
+clock and the age the selection saw. The same job then waits, up to 20
+minutes, for every check on the head it pushed and merges the PR pinned
+to that head, applying the test the selection applies to any PR (`ci-ok`
+green, no check red, none running, `CLEAN`). Opening and merging in one
+run is deliberate: a catch-up left for the next scheduled run waits for
+however late that run is, and by then a newer digest may have aged. If no
+check starts within five minutes of the push the job says so in a warning
+and stops, since GitHub did not start the PR's workflows.
+
+A catch-up the job could not merge stays open, and the gate selects it
+like any other PR (head `age-gate/*`, every commit by
+`github-actions[bot]`, every check green, `CLEAN`), aged by construction.
+A catch-up PR whose base line no longer matches `main` (anything else
+moved the image first) is closed, never merged, since it would pin a
+digest older than `main`. An open one that pins the same digest is left
+alone. An open one that is green merges as it stands even when a newer
+digest of the same image has aged since (`merge-first` in the summary):
+moving it would restart its checks and merge nothing in that run, and a
+gate that runs about as often as upstream rebuilds would move it on every
+run and never merge. An open one that is not green is moved to the newest
+aged digest, and the job waits on that head as above. After a catch-up
 merges, Renovate's PR conflicts and rebases itself on Renovate's next
 run, keeping its upload clock; in the hours between, that PR may carry
 `manual-merge` for the conflict, which the gate removes once it is clean.
