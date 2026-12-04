@@ -32,6 +32,12 @@ jobs:
         with:
           language: python
           sanitizer: address
+          # One fuzz target, and the paths filter above already limits
+          # this workflow to changes that can reach it. Dropping
+          # "unaffected" targets needs a coverage artifact this repo does
+          # not publish, so the action pages through every artifact to
+          # find none, and a stalled request there has no timeout.
+          keep-unaffected-fuzz-targets: true
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run fuzzers
