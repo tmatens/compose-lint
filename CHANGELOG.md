@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:29b4bc7d…`; its diff since the previous release lists each package that moved.
+
 ### Removed
 
 - **The Docker image no longer carries an OpenVEX document.** Releases
