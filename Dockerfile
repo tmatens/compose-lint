@@ -17,7 +17,7 @@
 # shebang rewriting.
 
 # --- installer: Alpine's apk, pointed at the Wolfi repository ---
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS wolfi-tools
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS wolfi-tools
 COPY docker/wolfi-signing.rsa.pub /wolfi/keys/wolfi-signing.rsa.pub
 COPY --chmod=0755 docker/wolfi-add /usr/local/bin/wolfi-add
 
