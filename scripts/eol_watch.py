@@ -233,10 +233,10 @@ def build_watches(floor: str) -> list[Watch]:
         ),
         Watch(
             "alpine-linux",
-            "3.24",
+            "3.25",
             "Alpine release whose apk installs the image's packages (ADR-045)",
             anchor_file="Dockerfile",
-            anchor_pattern=r"alpine:3\.24\.",
+            anchor_pattern=r"alpine:3\.25\.",
         ),
         Watch(
             "github-actions-runner-images",
