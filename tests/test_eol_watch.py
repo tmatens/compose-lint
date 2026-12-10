@@ -53,6 +53,26 @@ class TestPythonFloor:
             eol_watch.python_floor(text)
 
 
+class TestAlpineCycle:
+    def test_reads_the_release(self) -> None:
+        text = "# installer\nFROM alpine:3.25.0@sha256:abc AS wolfi-tools\n"
+        assert eol_watch.alpine_cycle(text) == "3.25"
+
+    def test_a_tag_with_no_patch_or_digest_fails_loudly(self) -> None:
+        """A form the parser does not know must not read as "no Alpine"."""
+        with pytest.raises(ValueError, match="FROM alpine"):
+            eol_watch.alpine_cycle("FROM alpine:3.25 AS wolfi-tools\n")
+
+    def test_no_alpine_stage_fails_loudly(self) -> None:
+        with pytest.raises(ValueError, match="FROM alpine"):
+            eol_watch.alpine_cycle("FROM scratch\n")
+
+    def test_two_releases_fail_loudly(self) -> None:
+        text = "FROM alpine:3.24.1@sha256:a AS x\nFROM alpine:3.25.0@sha256:b AS y\n"
+        with pytest.raises(ValueError, match="FROM alpine"):
+            eol_watch.alpine_cycle(text)
+
+
 class TestCiMatrix:
     def test_reads_the_matrix(self) -> None:
         text = '        python-version: ["3.11", "3.12", "3.13", "3.14"]\n'
@@ -156,13 +176,24 @@ class TestAgainstTheRealRepo:
         )
         assert floor in matrix
 
+    def test_alpine_release_parses_and_is_watched(self) -> None:
+        floor = eol_watch.python_floor((eol_watch.REPO / "pyproject.toml").read_text())
+        alpine = eol_watch.alpine_cycle((eol_watch.REPO / "Dockerfile").read_text())
+        watched = [
+            w.cycle
+            for w in eol_watch.build_watches(floor, alpine)
+            if w.product == "alpine-linux"
+        ]
+        assert watched == [alpine]
+
     def test_declared_anchors_hold(self) -> None:
         """Every anchored Watch in the real declaration list still matches.
 
         Iterates build_watches() itself rather than a copy, so adding a
         watch with a bad anchor fails here before the monthly run does."""
         floor = eol_watch.python_floor((eol_watch.REPO / "pyproject.toml").read_text())
-        anchored = [w for w in eol_watch.build_watches(floor) if w.anchor_file]
+        alpine = eol_watch.alpine_cycle((eol_watch.REPO / "Dockerfile").read_text())
+        anchored = [w for w in eol_watch.build_watches(floor, alpine) if w.anchor_file]
         assert anchored, "expected at least one anchored watch"
         for watch in anchored:
             eol_watch.check_anchor(

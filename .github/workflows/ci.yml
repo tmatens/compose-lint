@@ -49,6 +49,7 @@ jobs:
       locks: ${{ steps.filter.outputs.locks }}
       demo: ${{ steps.filter.outputs.demo }}
       megalinter: ${{ steps.filter.outputs.megalinter }}
+      eolwatch: ${{ steps.filter.outputs.eolwatch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +73,7 @@ jobs:
               echo "locks=true"
               echo "demo=true"
               echo "megalinter=true"
+              echo "eolwatch=true"
             } >> "$GITHUB_OUTPUT"
             echo "push event — running all job groups."
             exit 0
@@ -80,7 +82,7 @@ jobs:
           echo "Changed files:"
           echo "${changed}"
           match() { echo "${changed}" | grep -qE "$1"; }
-          code=false; docker=false; workflows=false; dockerfile=false; locks=false; demo=false; megalinter=false
+          code=false; docker=false; workflows=false; dockerfile=false; locks=false; demo=false; megalinter=false; eolwatch=false
           # Python sources, tests, helper scripts, the package manifest,
           # hash-pinned lockfiles, and the action contract all warrant the
           # full lint/type/test/coverage/security/smoke suite.
@@ -155,6 +157,14 @@ jobs:
           if match '^(mega-linter-plugin-compose-lint/|scripts/smoke_megalinter_plugin\.sh$|src/|pyproject\.toml$|requirements-dev\.lock$|\.github/workflows/ci\.yml$)'; then
             megalinter=true
           fi
+          # The files scripts/eol_watch.py reads that the code group leaves
+          # out: the Dockerfile (the Alpine release), the runtime lock (the
+          # image's Python) and os-smoke.yml (the runner labels). A bump of
+          # one that left a declaration stale merged green and reddened main
+          # on the push, because no job on the PR ran tests/test_eol_watch.py.
+          if match '^(Dockerfile$|docker/wolfi-runtime\.lock$|\.github/workflows/os-smoke\.yml$)'; then
+            eolwatch=true
+          fi
           {
             echo "code=${code}"
             echo "docker=${docker}"
@@ -163,6 +173,7 @@ jobs:
             echo "locks=${locks}"
             echo "demo=${demo}"
             echo "megalinter=${megalinter}"
+            echo "eolwatch=${eolwatch}"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -823,6 +834,38 @@ jobs:
         run: |
           python -c "import PIL, numpy, compose_lint; print(PIL.__version__, numpy.__version__, compose_lint.__version__)"
           python scripts/demo/retime.py --help >/dev/null
+
+  # tests/test_eol_watch.py, for a PR that changes a file the end-of-life
+  # watch reads but nothing in the code group, so the test jobs skip. The
+  # test holds every declaration in scripts/eol_watch.py to the file it
+  # names; a stale one fails the PR that made it stale rather than the next
+  # push to main. Skipped when the code group runs: `test` covers it then.
+  eol-watch-anchors:
+    name: End-of-life watch matches the repo
+    needs: changes
+    if: needs.changes.outputs.eolwatch == 'true' && needs.changes.outputs.code != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+          cache-dependency-glob: "requirements*.lock"
+      - name: Install pinned dev env
+        run: |
+          py="$(python -c 'import sys; print(sys.executable)')"
+          uv pip install --python "${py}" --require-hashes -r requirements-dev.lock
+          uv pip install --python "${py}" --no-deps --no-build-isolation -e .
+      - run: pytest tests/test_eol_watch.py
 
   # A dependency bump can pass every job above while shrinking what those
   # jobs check: a pytest major that collects fewer tests, a plugin that stops
@@ -2181,6 +2224,7 @@ jobs:
       - dist-check
       - release-actions-smoke
       - demo-lock
+      - eol-watch-anchors
       - suite-size
       - docker-smoke
       - action-smoke
