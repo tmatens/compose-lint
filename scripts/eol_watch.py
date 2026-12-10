@@ -17,7 +17,9 @@ What it watches, against https://endoflife.date:
 - **python**, the minor the Docker image ships, from the Wolfi package the
   Dockerfile names (ADR-045). Wolfi itself is a rolling distribution with
   no release to go out of support.
-- **alpine-linux**, the release whose `apk` installs those packages.
+- **alpine-linux**, the release whose `apk` installs those packages —
+  parsed live from the Dockerfile, so the watch moves when Renovate bumps
+  the tag.
 - **github-actions-runner-images**, the exact runner labels CI stands on
   (ubuntu-24.04, and os-smoke's macos-26/windows-2025) — the image
   calendar, not the OS calendar, because GitHub retires images first.
@@ -104,6 +106,19 @@ def python_floor(pyproject_text: str) -> str:
             "knows how to read — update eol_watch.py alongside the new form"
         )
     return m.group(1)
+
+
+def alpine_cycle(dockerfile_text: str) -> str:
+    """The Alpine release the Dockerfile's installer stage uses, e.g. ``3.25``."""
+    found = set(
+        re.findall(r"^FROM\s+alpine:(\d+\.\d+)\.\d+@", dockerfile_text, re.MULTILINE)
+    )
+    if len(found) != 1:
+        raise ValueError(
+            f"expected one 'FROM alpine:X.Y.Z@' release in the Dockerfile, found "
+            f"{sorted(found)} — update eol_watch.py alongside the new form"
+        )
+    return found.pop()
 
 
 def ci_matrix(ci_text: str) -> list[str]:
@@ -214,7 +229,7 @@ def fetch(product: str) -> list[dict]:
         return json.load(resp)
 
 
-def build_watches(floor: str) -> list[Watch]:
+def build_watches(floor: str, alpine: str) -> list[Watch]:
     """Every (product, cycle) the project rides on.
 
     Runner labels are watched as `github-actions-runner-images` cycles, not
@@ -233,10 +248,8 @@ def build_watches(floor: str) -> list[Watch]:
         ),
         Watch(
             "alpine-linux",
-            "3.25",
+            alpine,
             "Alpine release whose apk installs the image's packages (ADR-045)",
-            anchor_file="Dockerfile",
-            anchor_pattern=r"alpine:3\.25\.",
         ),
         Watch(
             "github-actions-runner-images",
@@ -274,7 +287,8 @@ def build_watches(floor: str) -> list[Watch]:
 def main() -> int:
     floor = python_floor((REPO / "pyproject.toml").read_text())
     matrix = ci_matrix((REPO / ".github/workflows/ci.yml").read_text())
-    watches = build_watches(floor)
+    alpine = alpine_cycle((REPO / "Dockerfile").read_text())
+    watches = build_watches(floor, alpine)
     today = dt.date.today()
     findings: list[Finding] = []
     payloads: dict[str, list[dict]] = {}
