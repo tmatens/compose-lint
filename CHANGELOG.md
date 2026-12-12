@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-12
+
 ### Changed
 
 - **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:d17ec863…`; its diff since the previous release lists each package that moved.
@@ -5605,7 +5607,8 @@ First public release.
   inputs through `env:` rather than direct `${{ }}` interpolation to prevent
   shell injection.
 
-[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/tmatens/compose-lint/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/tmatens/compose-lint/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/tmatens/compose-lint/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/tmatens/compose-lint/compare/v1.9.1...v1.10.0
