@@ -254,13 +254,13 @@ bundles to satisfy that check.
 ## Image scanning — `scout-scan.yml`
 
 Runs daily (06:00 UTC) against the published Docker Hub image. Catches
-new CVEs filed against the runtime image's base layers after the release
+new CVEs filed against the packages in the runtime image after the release
 shipped. Results go to **Security → Code Scanning** under the
-`docker-scout` category.
+`docker-scout-scheduled` category.
 
 Scheduled CVE scans need no action unless a high-severity alert appears —
-at that point the fix is usually a Renovate PR bumping the base image
-digest, which ships in the next patch release.
+at that point the fix is usually the daily refresh of the Wolfi package
+locks taking the fixed package, which ships in the next release.
 
 Every job that runs `docker/scout-action` (this one, `vuln-report.yml`,
 `publish.yml`'s `docker-scout` and `ci.yml`'s `release-actions-smoke`) first
@@ -1019,8 +1019,8 @@ condition.
 ## Dependency updates — Renovate
 
 Renovate opens every dependency bump as a PR (`.github/renovate.json`; the
-schedule is Monday before 04:00 UTC; what ships to users, the base images
-and `pyyaml`, opens at once, as do security fixes). Whether a PR merges itself or waits for a person follows one rule:
+schedule is Monday before 04:00 UTC; `pyyaml`, which ships to users, and the Alpine image whose `apk` installs
+the Docker image's packages open at once, as do security fixes). Whether a PR merges itself or waits for a person follows one rule:
 
 **A bump merges itself when the PR's own CI exercises the new version, so a
 green run is the review.** That is the repo-wide default, and the table

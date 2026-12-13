@@ -31,7 +31,7 @@ name: Fixable vulnerability report
 # (already above), accepted as open in docker/open-findings.json, or undecided. An undecided one becomes a line in
 # the rolling issue once it has gone 14 days from publication without a fix,
 # and only when scout-scan.yml's alerts report it too: most are fixed by a
-# base image update first, and Scout's advisory data changes between scans.
+# package update first, and Scout's advisory data changes between scans.
 # An accepted entry that both scans have dropped is reported as stale.
 
 on:

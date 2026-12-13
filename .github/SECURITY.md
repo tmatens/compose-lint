@@ -88,7 +88,7 @@ Report these as normal issues:
   `action.yml`, `--help`), the stronger promise is the one judged, so a
   limitation stated in one place and contradicted by a promise in
   another is not disclosed.
-- **A vulnerability in a dependency or the base image,** unless
+- **A vulnerability in a dependency or a package in the Docker image,** unless
   compose-lint makes it reachable and you can't fix it by updating the
   dependency yourself.
 - **The project's own CI and development tooling,** unless a shipped
