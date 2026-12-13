@@ -11,9 +11,14 @@ given the file.
 Two kinds of statement were in it. The first kind covered CVEs in the
 Debian base image, and went away with that base
 ([ADR-045](045-runtime-image-from-wolfi-packages.md)). The second kind
-covered pip, whose code is deleted from the image while its `.dist-info`
-metadata is kept so that scanners still identify it. Six pip statements were
-left at 1.11.0.
+covered pip, whose code is deleted from the image's venv while its
+`.dist-info` metadata is kept so that scanners still identify it. Six pip
+statements were left at 1.11.0.
+
+*Corrected after 1.11.1: this record first said pip's code was not in the
+image. That is true of the venv only. The Wolfi package `py3-pip-wheel`,
+which Python depends on, ships a pip wheel in `/usr/share/python-wheels`.
+Nothing in the image unpacks or imports it.*
 
 None of the six changed a scan result. The image build upgrades pip to the
 newest release before it deletes pip's code, so the metadata names a current
@@ -40,8 +45,9 @@ document.
   finding is gone. Until that release, the daily report lists it as fixable.
 - If no fixed release exists, a scan of the image reports it. After 14 days
   the daily report asks for a decision, and the answer is an entry in
-  `docker/open-findings.json` with the reason: the code is not in the image
-  (`tests/smoke/assert_pip_stripped.py` checks that in every image built),
+  `docker/open-findings.json` with the reason: pip is not installed in the
+  venv and nothing in the image runs it
+  (`tests/smoke/assert_pip_stripped.py` checks the venv in every image built),
   and the entry is removed when a pip release has the fix.
 
 Deleting pip's metadata as well would also end the reports. It is not done:

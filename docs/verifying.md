@@ -49,13 +49,17 @@ From the release after 1.10.1 the image is built from [Wolfi](https://github.com
 
 Any other finding is new. If a fix exists it arrives with a package update: the lock file is refreshed as Wolfi publishes new builds, and the next release ships it. One that still has no fix 14 days after publication is reviewed and added to the list above; a daily check compares a scan of the published image with that list and raises anything missing from it.
 
-**pip.** The image keeps pip's metadata and none of its code, so a scanner still identifies pip and reports a CVE against it when the installed version is affected. The build upgrades pip to the newest release first, so a fixed CVE does not match. A pip CVE that has no fixed release yet is reported like any other finding and handled as above, although the code it describes is not in the image. A smoke test run inside every image built checks that pip's code is absent.
+**pip.** pip is not installed in the venv compose-lint runs from. The build deletes pip's package and commands from that venv and keeps its metadata, so a scanner still identifies pip and reports a CVE against it when the installed version is affected. The build upgrades pip to the newest release first, so a fixed CVE does not match. A pip CVE that has no fixed release yet is reported like any other finding and handled as above, although nothing in the image runs pip. A smoke test run inside every image built checks that pip's code is absent from the venv.
+
+One copy of pip's code is in the image. Wolfi's Python package depends on `py3-pip-wheel`, which puts a pip wheel in `/usr/share/python-wheels` for Python to use when it creates a venv. It is an archive, it is not on the import path, and compose-lint never creates a venv. A scanner reports it as the Wolfi package `py3-pip-wheel`, and its version follows the lock file, not the pip release in the venv.
+
+**libyaml.** PyYAML's wheel includes a C extension with a copy of libyaml compiled into it. No package database or metadata file names that copy, so a scan does not list it: Grype, Trivy and OSV-Scanner did not when run on 1.11.1. compose-lint parses with PyYAML's Python loaders and does not use the C ones, so the extension is loaded with PyYAML and never parses a file.
 
 **Releases 0.5.1 to 1.11.0** have an OpenVEX document attested to the image, which marked CVEs a scanner reported as `not_affected`. By 1.11.0 it held six statements, all for pip, and none matched a finding, because the image already carried a pip release with every fix. Later releases have no document ([ADR-046](adr/046-remove-the-openvex-document.md)). [Applying the OpenVEX document of an older release](#applying-the-openvex-document-of-an-older-release) has the commands for the releases that carry one.
 
 **Releases up to 1.10.1** were built on a distroless Debian base, and a scan of one reports that base's CVEs. The document attested to each of those releases has statements for that base, 56 of them at 1.10.1.
 
-**Third-party software.** The image contains the Wolfi packages named in the lock file, each under its own upstream licence, alongside compose-lint (MIT) and PyYAML (MIT). The SBOM attached to the image lists them. compose-lint is not affiliated with or endorsed by the Wolfi project.
+**Third-party software.** The image contains the Wolfi packages named in the lock file, each under its own upstream licence, alongside compose-lint (MIT) and PyYAML (MIT). The SBOM attached to the image lists them. PyYAML's wheel also includes libyaml (MIT), which the SBOM does not list. compose-lint is not affiliated with or endorsed by the Wolfi project.
 
 ### Applying the OpenVEX document of an older release
 

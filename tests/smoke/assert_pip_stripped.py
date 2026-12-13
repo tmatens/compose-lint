@@ -1,4 +1,4 @@
-"""Prove the runtime image carries pip's metadata but none of its code.
+"""Prove the runtime venv carries pip's metadata but none of its code.
 
 The Dockerfile upgrades pip, installs the wheel, then deletes pip's package
 directory and console scripts while deliberately keeping its ``.dist-info``
