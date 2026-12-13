@@ -431,8 +431,9 @@ def build_body(
         )
         parts.append("")
         parts.append(
-            "Image CVEs are usually cleared by bumping the base image digest "
-            "in `Dockerfile` (Renovate proposes these) and cutting a release."
+            "An image CVE is usually cleared when the daily refresh of "
+            "`docker/wolfi-runtime.lock` takes the fixed Wolfi package and "
+            "the next release ships it."
         )
     else:
         parts.append("None. ✅")

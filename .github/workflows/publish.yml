@@ -496,8 +496,8 @@ jobs:
   # workflow should not have to grant. It costs one extra amd64 build on the
   # release path. Same condition as docker-smoke, for the same reason.
   #
-  # Single-arch (amd64) is deliberate: CVE findings come from base-image
-  # layers that are identical across arch in practice, and scanning twice
+  # Single-arch (amd64) is deliberate: CVE findings come from packages
+  # that are at the same versions on both architectures, and scanning twice
   # would double-upload SARIF under the same category.
   docker-scout:
     needs: [verify-tag, build]
