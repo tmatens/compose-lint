@@ -271,7 +271,7 @@ jobs:
       security-events: write  # upload the SARIF to Code Scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: tmatens/compose-lint@327c8f3e62925ed5f206fdef8a34b1b358d9946c # v1.11.0
+      - uses: tmatens/compose-lint@80d2e0952d0eef044ea19e49c4836c93a31561bd # v1.11.1
         with:
           sarif-file: results.sarif
 ```
