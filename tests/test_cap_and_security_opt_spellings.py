@@ -26,8 +26,9 @@ Three kinds of row record a behaviour instead of asserting an equivalence:
 - A spelling Docker refuses. ``CAP_ALL`` on ``cap_add`` is not flagged (Docker
   29.1.3: ``invalid CapAdd: unknown capability: "CAP_ALL"``), while on
   ``cap_drop`` it is read as ``ALL`` so that the two keys agree about a
-  spelling. No such file starts, so neither reading is a finding about a
-  running service.
+  spelling. ``no-new-privileges:yes`` is refused too (``invalid
+  --security-opt 2``) and is read as not setting the flag. No such file
+  starts, so no reading is a finding about a running service.
 - A spelling the rule and the daemon disagree on, as a strict xfail
   (``rule_disagrees``): an uppercase ``NO-NEW-PRIVILEGES`` key is read as the
   flag while the daemon refuses it (#1020).
@@ -42,69 +43,60 @@ The tables are also the single source the rules are checked against: the six
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from compose_lint._yaml_edit import DISABLED_SECURITY_PROFILES
+from compose_lint.engine import run_rules
 from compose_lint.parser import loads
-from compose_lint.rules.CL0003_no_new_privileges import NoNewPrivilegesRule
-from compose_lint.rules.CL0006_cap_drop import CapDropRule
-from compose_lint.rules.CL0009_security_profile import SecurityProfileRule
-from compose_lint.rules.CL0011_dangerous_cap_add import (
-    STRONG_CAPS,
-    DangerousCapAddRule,
-)
-from compose_lint.rules.CL0024_host_exec_cap_add import (
-    HOST_EXEC_CAPS,
-    HostExecCapAddRule,
-)
-from compose_lint.rules.CL0027_lesser_cap_add import LESSER_CAPS, LesserCapAddRule
-from compose_lint.rules.CL0028_host_reach_cap_add import (
-    HOST_REACH_CAPS,
-    HostReachCapAddRule,
-)
+from compose_lint.rules.CL0011_dangerous_cap_add import STRONG_CAPS
+from compose_lint.rules.CL0024_host_exec_cap_add import HOST_EXEC_CAPS
+from compose_lint.rules.CL0027_lesser_cap_add import LESSER_CAPS
+from compose_lint.rules.CL0028_host_reach_cap_add import HOST_REACH_CAPS
 from compose_lint.rules.CL0029_host_availability_cap_add import (
     HOST_AVAILABILITY_CAPS,
-    HostAvailabilityCapAddRule,
 )
-from compose_lint.rules.CL0030_host_disclosure_cap_add import (
-    HOST_DISCLOSURE_CAPS,
-    HostDisclosureCapAddRule,
-)
+from compose_lint.rules.CL0030_host_disclosure_cap_add import HOST_DISCLOSURE_CAPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from _pytest.mark import ParameterSet
 
-    from compose_lint.models import Finding
-    from compose_lint.rules import BaseRule
+RULE_PAGE_CL0009 = Path(__file__).parent.parent / "docs" / "rules" / "CL-0009.md"
 
 _WRITTEN_TWICE = (
     "reported once per entry; whether a construct written twice is reported "
     "once is not decided (#1022, ADR-024)"
 )
 
-_CAP_ADD_RULES: dict[str, tuple[type[BaseRule], dict[str, str]]] = {
-    "CL-0011": (DangerousCapAddRule, STRONG_CAPS),
-    "CL-0024": (HostExecCapAddRule, HOST_EXEC_CAPS),
-    "CL-0027": (LesserCapAddRule, LESSER_CAPS),
-    "CL-0028": (HostReachCapAddRule, HOST_REACH_CAPS),
-    "CL-0029": (HostAvailabilityCapAddRule, HOST_AVAILABILITY_CAPS),
-    "CL-0030": (HostDisclosureCapAddRule, HOST_DISCLOSURE_CAPS),
+_CAP_ADD_MEMBERS: dict[str, dict[str, str]] = {
+    "CL-0011": STRONG_CAPS,
+    "CL-0024": HOST_EXEC_CAPS,
+    "CL-0027": LESSER_CAPS,
+    "CL-0028": HOST_REACH_CAPS,
+    "CL-0029": HOST_AVAILABILITY_CAPS,
+    "CL-0030": HOST_DISCLOSURE_CAPS,
 }
+_CAP_ADD = tuple(_CAP_ADD_MEMBERS)
+_CAP_DROP = ("CL-0006",)
+_PROFILE = ("CL-0009",)
+_NO_NEW_PRIVILEGES = ("CL-0003",)
 
 
-def _check(
-    rules: tuple[type[BaseRule], ...], body: str
-) -> list[tuple[str, str | None]]:
-    """``(rule id, evidence)`` for each finding ``rules`` raise on one service."""
+def _check(rule_ids: tuple[str, ...], body: str) -> list[tuple[str, str | None]]:
+    """``(rule id, evidence)`` for each finding ``rule_ids`` raise on one service.
+
+    Through the engine rather than each rule's ``check``, so the cases grade
+    what a run reports: a construct written twice stops being an expected
+    failure whether a rule or the engine starts reporting it once.
+    """
     data, lines = loads(f"services:\n  app:\n    image: busybox:1.37\n{body}")
-    found: list[Finding] = []
-    for rule in rules:
-        found.extend(rule().check("app", data["services"]["app"], data, lines))
-    return [(f.rule_id, f.evidence) for f in found]
+    return [
+        (f.rule_id, f.evidence) for f in run_rules(data, lines) if f.rule_id in rule_ids
+    ]
 
 
 def _flow(entries: tuple[str, ...]) -> str:
@@ -224,6 +216,10 @@ def _cap_single(cap: Capability) -> list[CapSpelling]:
 def _cap_written_twice(cap: Capability) -> list[CapSpelling]:
     """One capability spelled two ways in one list is still one capability."""
     accepted = [written for written, ok in _spelled(cap) if ok]
+    pairs = [
+        (cap.name, cap.name),
+        *zip(accepted, accepted[1:] + accepted[:1], strict=True),
+    ]
     return [
         CapSpelling(
             f"{first} and {second}",
@@ -231,7 +227,7 @@ def _cap_written_twice(cap: Capability) -> list[CapSpelling]:
             flagged=cap.flagged,
             xfail=_WRITTEN_TWICE if cap.flagged else None,
         )
-        for first, second in zip(accepted, accepted[1:] + accepted[:1], strict=True)
+        for first, second in dict.fromkeys(pairs)
     ]
 
 
@@ -267,15 +263,12 @@ def _cap_cases() -> list[ParameterSet]:
     return cases
 
 
-_ALL_CAP_ADD_RULES = tuple(rule for rule, _ in _CAP_ADD_RULES.values())
-
-
 @pytest.mark.parametrize(("cap", "spelling"), _cap_cases())
 def test_every_cap_add_spelling_is_graded_like_its_capability(
     cap: Capability, spelling: CapSpelling
 ) -> None:
     """Checked against all six rules, so a second rule claiming it also fails."""
-    found = _check(_ALL_CAP_ADD_RULES, f"    cap_add: {_flow(spelling.cap_add)}\n")
+    found = _check(_CAP_ADD, f"    cap_add: {_flow(spelling.cap_add)}\n")
     if spelling.flagged:
         assert found == [(cap.flagged_by, cap.name)]
     else:
@@ -285,7 +278,7 @@ def test_every_cap_add_spelling_is_graded_like_its_capability(
 @pytest.mark.parametrize("name", NEAR_MISS_CAPABILITIES)
 def test_near_miss_capability_names_are_not_flagged(name: str) -> None:
     for written in (name, name.lower()):
-        assert _check(_ALL_CAP_ADD_RULES, f'    cap_add: ["{written}"]\n') == []
+        assert _check(_CAP_ADD, f'    cap_add: ["{written}"]\n') == []
 
 
 @pytest.mark.parametrize("cap", CAPABILITIES, ids=lambda cap: cap.name)
@@ -297,16 +290,16 @@ def test_cap_drop_reads_every_spelling_of_a_capability_alike(cap: Capability) ->
     way (``TestCapDropNormalisation`` in ``tests/test_CL0006.py``).
     """
     for written, _ in _spelled(cap):
-        found = _check((CapDropRule,), f'    cap_drop: ["{written}"]\n')
+        found = _check(_CAP_DROP, f'    cap_drop: ["{written}"]\n')
         assert (found == []) == (cap.name == "ALL"), written
-        beside = _check((CapDropRule,), f'    cap_drop: ["CHOWN", "{written}"]\n')
+        beside = _check(_CAP_DROP, f'    cap_drop: ["CHOWN", "{written}"]\n')
         assert (beside == []) == (cap.name == "ALL"), written
 
 
 @pytest.mark.parametrize("name", NEAR_MISS_CAPABILITIES)
 def test_near_miss_names_do_not_count_as_dropping_everything(name: str) -> None:
     for written in (name, name.lower()):
-        assert len(_check((CapDropRule,), f'    cap_drop: ["{written}"]\n')) == 1
+        assert len(_check(_CAP_DROP, f'    cap_drop: ["{written}"]\n')) == 1
 
 
 # --- The capability table is the single source -----------------------------------
@@ -321,11 +314,11 @@ def test_every_capability_row_is_well_formed() -> None:
 
 
 def test_the_flagged_rows_are_the_member_tables() -> None:
-    for rule_id, (_, members) in _CAP_ADD_RULES.items():
+    for rule_id, members in _CAP_ADD_MEMBERS.items():
         rows = {cap.name for cap in CAPABILITIES if cap.flagged_by == rule_id}
         assert rows == set(members), rule_id
     assert {cap.flagged_by for cap in CAPABILITIES if cap.flagged} == set(
-        _CAP_ADD_RULES
+        _CAP_ADD_MEMBERS
     )
 
 
@@ -353,8 +346,9 @@ PROFILES: tuple[Profile, ...] = (
 
 SEPARATORS = (":", "=")
 
-# Values next to a flagged one that leave the confinement on, or that the rule
-# page records as deliberately not graded (#993).
+# Entries next to a flagged one that are not it: another profile or label for
+# the key, which leaves the confinement on, and fragments of a flagged entry,
+# which name no option at all.
 NEAR_MISS_SECURITY_OPTS = (
     "seccomp:builtin",
     "seccomp:./profile.json",
@@ -364,15 +358,25 @@ NEAR_MISS_SECURITY_OPTS = (
     "apparmor:unconfined-profile",
     "label:user:system_u",
     "label:type:container_t",
-    "label:disabled",
     "unconfined",
     "disable",
     "seccomp",
     "apparmor",
     "label",
-    "systempaths=unconfined",
-    "writable-cgroups=true",
 )
+
+# Values that weaken confinement and that CL-0009 deliberately does not grade.
+# Each is a recorded decision on the rule page, so a row here is not a claim
+# that the value is harmless: it fails the day the rule starts grading one,
+# and the page has to change with it.
+NOT_GRADED_SECURITY_OPTS = {
+    "label:type:spc_t": "functionally similar to label:disable, but out of "
+    "scope: grading it needs SELinux knowledge of type transitions, and no "
+    "corpus file uses it",
+    "systempaths=unconfined": "a demand decision (#993): one corpus service "
+    "uses it, already flagged by CL-0024",
+    "writable-cgroups=true": "a demand decision (#993): no corpus file uses it",
+}
 
 
 @dataclass(frozen=True)
@@ -410,13 +414,20 @@ def _opt_ordering(profile: Profile) -> list[OptSpelling]:
 
 
 def _opt_beside_other_keys(profile: Profile) -> list[OptSpelling]:
-    """Another key's entry, before or after, overrides nothing."""
+    """Another key's entry, before or after, overrides nothing.
+
+    That includes every other row's restoring value: each key keeps its own
+    last entry.
+    """
     off = f"{profile.key}:{profile.disabled}"
-    other = "no-new-privileges:true"
-    return [
-        OptSpelling(f"{off} then {other}", (off, other), findings=1),
-        OptSpelling(f"{other} then {off}", (other, off), findings=1),
+    others = ["no-new-privileges:true"] + [
+        f"{row.key}:{row.restored}" for row in PROFILES if row is not profile
     ]
+    spellings = []
+    for other in others:
+        spellings.append(OptSpelling(f"{off} then {other}", (off, other), findings=1))
+        spellings.append(OptSpelling(f"{other} then {off}", (other, off), findings=1))
+    return spellings
 
 
 def _opt_written_twice(profile: Profile) -> list[OptSpelling]:
@@ -459,15 +470,19 @@ def _opt_cases() -> list[ParameterSet]:
 def test_every_security_opt_spelling_is_graded_like_its_profile(
     profile: Profile, spelling: OptSpelling
 ) -> None:
-    found = _check(
-        (SecurityProfileRule,), f"    security_opt: {_flow(spelling.security_opt)}\n"
-    )
+    found = _check(_PROFILE, f"    security_opt: {_flow(spelling.security_opt)}\n")
     assert found == [("CL-0009", profile.key)] * spelling.findings
 
 
 @pytest.mark.parametrize("entry", NEAR_MISS_SECURITY_OPTS)
 def test_near_miss_security_opts_are_not_flagged(entry: str) -> None:
-    assert _check((SecurityProfileRule,), f'    security_opt: ["{entry}"]\n') == []
+    assert _check(_PROFILE, f'    security_opt: ["{entry}"]\n') == []
+
+
+@pytest.mark.parametrize("entry", sorted(NOT_GRADED_SECURITY_OPTS))
+def test_values_the_rule_does_not_grade_are_named_on_its_page(entry: str) -> None:
+    assert _check(_PROFILE, f'    security_opt: ["{entry}"]\n') == []
+    assert f"`{entry}`" in RULE_PAGE_CL0009.read_text(encoding="utf-8")
 
 
 def test_the_profile_rows_are_the_disabled_profile_set() -> None:
@@ -484,8 +499,9 @@ _NNP = "no-new-privileges"
 # Docker parses the value with strconv.ParseBool (#884); these are its spellings.
 _TRUE = ("1", "t", "T", "TRUE", "true", "True")
 _FALSE = ("0", "f", "F", "FALSE", "false", "False")
-# Not a ParseBool spelling. Recorded in tests/test_effective_state.py as leaving
-# the flag unset.
+# Not a ParseBool spelling, so the daemon refuses the entry (invalid
+# --security-opt 2). The rule reads it as not setting the flag
+# (tests/test_effective_state.py).
 _NOT_A_BOOLEAN = ("yes",)
 
 
@@ -513,10 +529,16 @@ def _nnp_spellings() -> list[NnpSpelling]:
             entry = f"{_NNP}{sep}{value}"
             spellings.append(NnpSpelling(entry, (entry,), sets=sets))
         on, off = f"{_NNP}{sep}true", f"{_NNP}{sep}false"
-        # The last entry wins (#884).
+        # The last entry wins (#884). Every false spelling is put after a true
+        # one, because alone it leaves the flag unset whether or not the rule
+        # recognises it; likewise every true spelling after a false one.
+        for value in _FALSE:
+            last = f"{_NNP}{sep}{value}"
+            spellings.append(NnpSpelling(f"{on} then {last}", (on, last), sets=False))
+        for value in _TRUE:
+            last = f"{_NNP}{sep}{value}"
+            spellings.append(NnpSpelling(f"{off} then {last}", (off, last), sets=True))
         spellings += [
-            NnpSpelling(f"{on} then {off}", (on, off), sets=False),
-            NnpSpelling(f"{off} then {on}", (off, on), sets=True),
             NnpSpelling(f"{_NNP} then {off}", (_NNP, off), sets=False),
             NnpSpelling(f"{off} then {_NNP}", (off, _NNP), sets=True),
             NnpSpelling(f"{on} twice", (on, on), sets=True),
@@ -566,12 +588,12 @@ def test_every_no_new_privileges_spelling_is_graded_by_what_it_sets(
     spelling: NnpSpelling,
 ) -> None:
     found = _check(
-        (NoNewPrivilegesRule,), f"    security_opt: {_flow(spelling.security_opt)}\n"
+        _NO_NEW_PRIVILEGES, f"    security_opt: {_flow(spelling.security_opt)}\n"
     )
     assert (found == []) == spelling.sets
 
 
 @pytest.mark.parametrize("entry", NEAR_MISS_NNP)
 def test_near_miss_entries_do_not_set_no_new_privileges(entry: str) -> None:
-    found = _check((NoNewPrivilegesRule,), f'    security_opt: ["{entry}"]\n')
+    found = _check(_NO_NEW_PRIVILEGES, f'    security_opt: ["{entry}"]\n')
     assert len(found) == 1
