@@ -139,6 +139,30 @@ The same construct written twice in one service (one capability spelled
 correct: it is one construct. That such a construct is reported more than once
 in text and JSON is recorded in #1022.
 
+**Amendment (2026-12-15, issue #1022): a construct written twice is one
+finding per entry and one alert.**
+
+The question the paragraph above left open is decided, for the behaviour the
+tool already has. A rule reports one finding per item (ADR-015), and an entry
+written twice is two items: text and JSON report each, on its own line, and
+SARIF gives both the one fingerprint their shared evidence produces.
+
+1. Each entry is a line that has to change. `fix` edits per finding
+   (ADR-014), so a finding for only one of two entries would leave the other
+   in place and the rule firing on the next run. CL-0009 states the same
+   reason for flagging every disable when the last one is in force: removing
+   only the last would promote the one before it.
+2. Identity already says they are one construct, and code scanning shows one
+   alert. Folding the findings in the engine by identity was rejected in
+   ADR-040 for a related case: rules that carry no evidence would lose
+   findings that are not duplicates.
+3. The cost is the count. A service that names one capability twice shows two
+   findings of the rule's severity in text and JSON. No corpus measurement or
+   report says this is common; revisit if one does.
+
+`tests/test_finding_identity.py` and the capability and `security_opt`
+spelling table assert both halves: a finding per entry, and one fingerprint.
+
 A target or port built from a variable depends on whether `.env` is present,
 as a host path already did; about 1% of volume targets in the 11,111-file
 corpus contain one.

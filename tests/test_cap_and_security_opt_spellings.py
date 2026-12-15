@@ -21,7 +21,7 @@ no generator, because nothing in the repo records what Docker does with them:
 - a mixed-case capability name (``Cap_Net_Admin``);
 - one capability in both ``cap_add`` and ``cap_drop``.
 
-Three kinds of row record a behaviour instead of asserting an equivalence:
+Three kinds of row assert something other than an equivalence:
 
 - A spelling Docker refuses. ``CAP_ALL`` on ``cap_add`` is not flagged (Docker
   29.1.3: ``invalid CapAdd: unknown capability: "CAP_ALL"``), while on
@@ -32,9 +32,10 @@ Three kinds of row record a behaviour instead of asserting an equivalence:
 - A spelling the rule and the daemon disagree on, as a strict xfail
   (``rule_disagrees``): an uppercase ``NO-NEW-PRIVILEGES`` key is read as the
   flag while the daemon refuses it (#1020).
-- A construct written twice. It is one construct and SARIF gives it one
-  fingerprint, but text and JSON report it once per entry. Whether to report
-  it once is not decided, so each case is a strict xfail (``_WRITTEN_TWICE``).
+- A construct written twice. Each entry is its own finding on its own line,
+  because ``fix`` and a reader both need every line that has to change; the
+  entries share one evidence value, so SARIF gives them one fingerprint and
+  one alert (ADR-024).
 
 The tables are also the single source the rules are checked against: the six
 ``cap_add`` member tables and the disabled-profile set must agree with them.
@@ -50,6 +51,7 @@ import pytest
 
 from compose_lint._yaml_edit import DISABLED_SECURITY_PROFILES
 from compose_lint.engine import run_rules
+from compose_lint.formatters.sarif import _partial_fingerprints
 from compose_lint.parser import loads
 from compose_lint.rules.CL0011_dangerous_cap_add import STRONG_CAPS
 from compose_lint.rules.CL0024_host_exec_cap_add import HOST_EXEC_CAPS
@@ -65,12 +67,9 @@ if TYPE_CHECKING:
 
     from _pytest.mark import ParameterSet
 
-RULE_PAGE_CL0009 = Path(__file__).parent.parent / "docs" / "rules" / "CL-0009.md"
+    from compose_lint.models import Finding
 
-_WRITTEN_TWICE = (
-    "reported once per entry; whether a construct written twice is reported "
-    "once is not decided (#1022, ADR-024)"
-)
+RULE_PAGE_CL0009 = Path(__file__).parent.parent / "docs" / "rules" / "CL-0009.md"
 
 _CAP_ADD_MEMBERS: dict[str, dict[str, str]] = {
     "CL-0011": STRONG_CAPS,
@@ -86,21 +85,42 @@ _PROFILE = ("CL-0009",)
 _NO_NEW_PRIVILEGES = ("CL-0003",)
 
 
-def _check(rule_ids: tuple[str, ...], body: str) -> list[tuple[str, str | None]]:
-    """``(rule id, evidence)`` for each finding ``rule_ids`` raise on one service.
+def _findings(rule_ids: tuple[str, ...], body: str) -> list[Finding]:
+    """What a run reports for ``rule_ids`` on one service.
 
-    Through the engine rather than each rule's ``check``, so the cases grade
-    what a run reports: a construct written twice stops being an expected
-    failure whether a rule or the engine starts reporting it once.
+    Through the engine rather than each rule's ``check``, so a case fails
+    whether a rule or the engine changes how many findings a list raises.
     """
     data, lines = loads(f"services:\n  app:\n    image: busybox:1.37\n{body}")
-    return [
-        (f.rule_id, f.evidence) for f in run_rules(data, lines) if f.rule_id in rule_ids
-    ]
+    return [f for f in run_rules(data, lines) if f.rule_id in rule_ids]
+
+
+def _check(rule_ids: tuple[str, ...], body: str) -> list[tuple[str, str | None]]:
+    """``(rule id, evidence)`` for each finding ``rule_ids`` raise on one service."""
+    return [(f.rule_id, f.evidence) for f in _findings(rule_ids, body)]
+
+
+def _block(entries: tuple[str, ...]) -> str:
+    return "".join(f'\n      - "{entry}"' for entry in entries) + "\n"
 
 
 def _flow(entries: tuple[str, ...]) -> str:
-    return "[" + ", ".join(f'"{entry}"' for entry in entries) + "]"
+    return "[" + ", ".join(f'"{entry}"' for entry in entries) + "]\n"
+
+
+def _assert_one_alert_and_a_line_each(found: list[Finding], *, block: bool) -> None:
+    """Findings for one construct share a fingerprint and each name a line.
+
+    One fingerprint is one alert in code scanning (ADR-024). A block sequence
+    puts each entry on its own line, and every finding must point at its own,
+    so that ``fix`` and a reader are told each line that has to change.
+    """
+    digests = {
+        _partial_fingerprints("compose.yml", f)["composeLintFinding/v2"] for f in found
+    }
+    assert len(digests) <= 1
+    if block:
+        assert len({f.line for f in found}) == len(found)
 
 
 # === Capabilities ================================================================
@@ -189,10 +209,9 @@ NEAR_MISS_CAPABILITIES = (
 class CapSpelling:
     case: str
     cap_add: tuple[str, ...]
-    # What the six ``cap_add`` rules must report: nothing, or the row's rule
-    # and bare name, once.
-    flagged: bool
-    xfail: str | None = None
+    # How many findings the six ``cap_add`` rules must report, each carrying
+    # the row's rule and bare name.
+    findings: int
 
 
 def _spelled(cap: Capability) -> list[tuple[str, bool]]:
@@ -208,13 +227,13 @@ def _spelled(cap: Capability) -> list[tuple[str, bool]]:
 
 def _cap_single(cap: Capability) -> list[CapSpelling]:
     return [
-        CapSpelling(written, (written,), flagged=cap.flagged and accepted)
+        CapSpelling(written, (written,), findings=int(cap.flagged and accepted))
         for written, accepted in _spelled(cap)
     ]
 
 
 def _cap_written_twice(cap: Capability) -> list[CapSpelling]:
-    """One capability spelled two ways in one list is still one capability."""
+    """One capability entered twice: a finding per entry, one evidence value."""
     accepted = [written for written, ok in _spelled(cap) if ok]
     pairs = [
         (cap.name, cap.name),
@@ -224,8 +243,7 @@ def _cap_written_twice(cap: Capability) -> list[CapSpelling]:
         CapSpelling(
             f"{first} and {second}",
             (first, second),
-            flagged=cap.flagged,
-            xfail=_WRITTEN_TWICE if cap.flagged else None,
+            findings=2 if cap.flagged else 0,
         )
         for first, second in dict.fromkeys(pairs)
     ]
@@ -234,7 +252,9 @@ def _cap_written_twice(cap: Capability) -> list[CapSpelling]:
 def _cap_beside_another(cap: Capability) -> list[CapSpelling]:
     """A neighbour in the list changes nothing about this entry."""
     return [
-        CapSpelling(f"{written} after CHOWN", ("CHOWN", written), flagged=cap.flagged)
+        CapSpelling(
+            f"{written} after CHOWN", ("CHOWN", written), findings=int(cap.flagged)
+        )
         for written in (cap.name, f"cap_{cap.name.lower()}")
         if cap.prefix_refused_because is None or written == cap.name
     ]
@@ -248,19 +268,12 @@ CAP_GENERATORS: tuple[Callable[[Capability], list[CapSpelling]], ...] = (
 
 
 def _cap_cases() -> list[ParameterSet]:
-    cases = []
-    for cap in CAPABILITIES:
-        for generate in CAP_GENERATORS:
-            for spelling in generate(cap):
-                marks = []
-                if spelling.xfail:
-                    marks.append(pytest.mark.xfail(strict=True, reason=spelling.xfail))
-                cases.append(
-                    pytest.param(
-                        cap, spelling, id=f"{cap.name} | {spelling.case}", marks=marks
-                    )
-                )
-    return cases
+    return [
+        pytest.param(cap, spelling, id=f"{cap.name} | {spelling.case}")
+        for cap in CAPABILITIES
+        for generate in CAP_GENERATORS
+        for spelling in generate(cap)
+    ]
 
 
 @pytest.mark.parametrize(("cap", "spelling"), _cap_cases())
@@ -268,11 +281,12 @@ def test_every_cap_add_spelling_is_graded_like_its_capability(
     cap: Capability, spelling: CapSpelling
 ) -> None:
     """Checked against all six rules, so a second rule claiming it also fails."""
-    found = _check(_CAP_ADD, f"    cap_add: {_flow(spelling.cap_add)}\n")
-    if spelling.flagged:
-        assert found == [(cap.flagged_by, cap.name)]
-    else:
-        assert found == []
+    for written in (_flow, _block):
+        found = _findings(_CAP_ADD, f"    cap_add: {written(spelling.cap_add)}")
+        assert [(f.rule_id, f.evidence) for f in found] == (
+            [(cap.flagged_by, cap.name)] * spelling.findings
+        )
+        _assert_one_alert_and_a_line_each(found, block=written is _block)
 
 
 @pytest.mark.parametrize("name", NEAR_MISS_CAPABILITIES)
@@ -385,7 +399,6 @@ class OptSpelling:
     security_opt: tuple[str, ...]
     # How many CL-0009 findings the list must raise for the row's key.
     findings: int
-    xfail: str | None = None
 
 
 def _opt_single(profile: Profile) -> list[OptSpelling]:
@@ -431,10 +444,14 @@ def _opt_beside_other_keys(profile: Profile) -> list[OptSpelling]:
 
 
 def _opt_written_twice(profile: Profile) -> list[OptSpelling]:
-    """One disable written twice, with either separator, is one disable."""
+    """One disable entered twice: a finding per entry, one evidence value.
+
+    Each is flagged because removing only the last would promote the one
+    before it (the CL-0009 page).
+    """
     colon, equals = (f"{profile.key}{sep}{profile.disabled}" for sep in SEPARATORS)
     return [
-        OptSpelling(f"{first} and {second}", (first, second), 1, _WRITTEN_TWICE)
+        OptSpelling(f"{first} and {second}", (first, second), findings=2)
         for first, second in ((colon, colon), (colon, equals), (equals, colon))
     ]
 
@@ -448,30 +465,26 @@ OPT_GENERATORS: tuple[Callable[[Profile], list[OptSpelling]], ...] = (
 
 
 def _opt_cases() -> list[ParameterSet]:
-    cases = []
-    for profile in PROFILES:
-        for generate in OPT_GENERATORS:
-            for spelling in generate(profile):
-                marks = []
-                if spelling.xfail:
-                    marks.append(pytest.mark.xfail(strict=True, reason=spelling.xfail))
-                cases.append(
-                    pytest.param(
-                        profile,
-                        spelling,
-                        id=f"{profile.key} | {spelling.case}",
-                        marks=marks,
-                    )
-                )
-    return cases
+    return [
+        pytest.param(profile, spelling, id=f"{profile.key} | {spelling.case}")
+        for profile in PROFILES
+        for generate in OPT_GENERATORS
+        for spelling in generate(profile)
+    ]
 
 
 @pytest.mark.parametrize(("profile", "spelling"), _opt_cases())
 def test_every_security_opt_spelling_is_graded_like_its_profile(
     profile: Profile, spelling: OptSpelling
 ) -> None:
-    found = _check(_PROFILE, f"    security_opt: {_flow(spelling.security_opt)}\n")
-    assert found == [("CL-0009", profile.key)] * spelling.findings
+    for written in (_flow, _block):
+        found = _findings(
+            _PROFILE, f"    security_opt: {written(spelling.security_opt)}"
+        )
+        assert [(f.rule_id, f.evidence) for f in found] == (
+            [("CL-0009", profile.key)] * spelling.findings
+        )
+        _assert_one_alert_and_a_line_each(found, block=written is _block)
 
 
 @pytest.mark.parametrize("entry", NEAR_MISS_SECURITY_OPTS)
@@ -588,7 +601,7 @@ def test_every_no_new_privileges_spelling_is_graded_by_what_it_sets(
     spelling: NnpSpelling,
 ) -> None:
     found = _check(
-        _NO_NEW_PRIVILEGES, f"    security_opt: {_flow(spelling.security_opt)}\n"
+        _NO_NEW_PRIVILEGES, f"    security_opt: {_flow(spelling.security_opt)}"
     )
     assert (found == []) == spelling.sets
 
