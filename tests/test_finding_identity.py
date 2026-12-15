@@ -524,13 +524,10 @@ def test_respelling_a_construct_keeps_its_alert(case: str) -> None:
 # The same construct written twice. Sharing one fingerprint is right (one
 # capability, one alert); the defect is that text and JSON report it more than
 # once. Recorded in #1022 rather than fixed here, so each is a strict xfail: it
-# fails the day a rule starts reporting the construct once.
+# fails the day a rule starts reporting the construct once. Capabilities and
+# ``security_opt`` values have the same cases, generated for every row of their
+# spelling table (``tests/test_cap_and_security_opt_spellings.py``).
 _WRITTEN_TWICE = {
-    "capability spellings": ("CL-0011", "    cap_add: [NET_ADMIN, CAP_NET_ADMIN]\n"),
-    "seccomp separators": (
-        "CL-0009",
-        "    security_opt: ['seccomp:unconfined', 'seccomp=unconfined']\n",
-    ),
     "cgroup rule twice": (
         "CL-0016",
         "    device_cgroup_rules: ['b 8:* rwm', 'b 8:* rwm']\n",
