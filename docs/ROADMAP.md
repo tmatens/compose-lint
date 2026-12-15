@@ -108,6 +108,23 @@ Pursue based on user demand, now that 1.0 has shipped.
 
 ---
 
+## Deferred until asked for
+
+Changes to the CLI and the config that have a worked-out shape and no user asking for them. Each is recorded here rather than as an open issue, so the tracker lists only work that is planned. The linked issue is closed with the `demand-gated` label and holds the full record; comment on it if you need the feature, and that is the signal that reopens it.
+
+**Read a Compose document from standard input** _(issue [#1316](https://github.com/tmatens/compose-lint/issues/1316))_
+- `docker compose config | compose-lint -`, for `check` only: `fix` and `init` have nothing to write back to. The input is treated as already merged, with no sibling `.env`, `COMPOSE_FILE` or override lookup, and findings are reported against a fixed name such as `<stdin>`.
+- Why it waits: `-f` ([ADR-044](adr/044-name-a-project-with-f.md)) covers the multi-file layout that prompted it and keeps findings on the file a person edits. What standard input still adds is the shell environment, which is also the part that brings resolved values into the input.
+- Rendered output does not lint the same as its source. Measured on one synthetic fixture: a service behind an inactive profile is dropped, a value Compose resolved under `environment:` or copied from `env_file` reads as a literal and turns on CL-0020 and CL-0021, and the text report quotes the line holding that value. JSON and SARIF do not print it.
+- To decide first: whether the credential rules fire on rendered input, how resolved values stay out of the text report, and whether `-` can be mixed with file arguments (the working answer is that it is the only argument).
+
+**Scope a suppression to a project, for one central config** _(issue [#1419](https://github.com/tmatens/compose-lint/issues/1419))_
+- For a repository with many Compose projects that wants one file listing every exception with its reason and expiry, so the file can have one owner and one review rule. A root `.compose-lint.yml` already covers every project below it that has no config of its own, but a suppression is keyed by service name only: an exception for `web` in one project also covers every other `web` the config applies to, and nothing shows that it does.
+- Sketch: a `paths:` list on the `exclude_services` entry, naming project directories. Scope by directory and not by file name, because a finding belongs to a merged project, a base file plus its override. `init` given several projects could then write entries in that form, as a second step.
+- To decide first: how a path is written and compared (relative to the config file, links, Windows separators); what a project's own config means beside a central one, when today it replaces the root config and the two do not merge ([ADR-039](adr/039-read-the-config-beside-the-compose-file.md)); and a path-aware version of the warning for an `exclude_services` name no linted file defines. An entry with no `paths` keeps today's meaning. The new key is a MINOR and stays for good.
+
+---
+
 ## Out of Scope
 
 - **Full Compose schema validation** — intentionally excluded; the niche is security, not correctness
