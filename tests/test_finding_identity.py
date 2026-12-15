@@ -521,16 +521,12 @@ def test_respelling_a_construct_keeps_its_alert(case: str) -> None:
     assert digests[0] == digests[1], f"{case}: the spelling changed the alert"
 
 
-# The same construct written twice. Sharing one fingerprint is right (one
-# capability, one alert); the defect is that text and JSON report it more than
-# once. Recorded in #1022 rather than fixed here, so each is a strict xfail: it
-# fails the day a rule starts reporting the construct once.
+# The same construct written twice. Each entry is its own finding, so that
+# ``fix`` and a reader are told every line that has to change, and the entries
+# share one fingerprint: one construct, one alert (ADR-024). Capabilities and
+# ``security_opt`` values have the same cases, generated for every row of their
+# spelling table (``tests/test_cap_and_security_opt_spellings.py``).
 _WRITTEN_TWICE = {
-    "capability spellings": ("CL-0011", "    cap_add: [NET_ADMIN, CAP_NET_ADMIN]\n"),
-    "seccomp separators": (
-        "CL-0009",
-        "    security_opt: ['seccomp:unconfined', 'seccomp=unconfined']\n",
-    ),
     "cgroup rule twice": (
         "CL-0016",
         "    device_cgroup_rules: ['b 8:* rwm', 'b 8:* rwm']\n",
@@ -549,8 +545,15 @@ _WRITTEN_TWICE = {
 
 
 @pytest.mark.parametrize("case", sorted(_WRITTEN_TWICE))
-@pytest.mark.xfail(strict=True, reason="reported once per spelling; see #1022")
-def test_a_construct_written_twice_is_reported_once(case: str) -> None:
+def test_a_construct_written_twice_is_a_finding_per_entry_and_one_alert(
+    case: str,
+) -> None:
     rule_id, body = _WRITTEN_TWICE[case]
     data, lines = _service(body)
-    assert len([f for f in run_rules(data, lines) if f.rule_id == rule_id]) == 1
+    findings = [f for f in run_rules(data, lines) if f.rule_id == rule_id]
+    assert len(findings) == 2
+    digests = {
+        _partial_fingerprints("compose.yml", f)["composeLintFinding/v2"]
+        for f in findings
+    }
+    assert len(digests) == 1, f"{case}: one construct became two alerts"

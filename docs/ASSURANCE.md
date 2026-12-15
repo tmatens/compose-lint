@@ -78,7 +78,7 @@ snippet.
 |---|-----------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
 | 1 | Execute attacker code in the linter process                     | YAML deserialization gadget; embedded Python tag                | All YAML is parsed via `yaml.SafeLoader` (compose) or `yaml.safe_load` (config). No `yaml.load`, no `eval`/`exec` on parsed values. Custom `LineLoader` is asserted to subclass `SafeLoader` at import time. |
 | 2 | Crash the linter or hang it indefinitely                        | Pathological YAML structures (deep nesting, billion-laughs)     | Parser traversals are iterative, not recursive (fix for #61). Continuous fuzzing on parser + engine via ClusterFuzzLite (`cflite-pr.yml` per-PR, `cflite-batch.yml` daily).                |
-| 3 | Cause a false negative — slip a real misconfig past the linter  | Hardened-but-unusual syntax, alternate-form constructs          | Every rule ships positive *and* negative tests; `tests/compose_files/safe_*.yml` enforces hardened-but-unusual fixtures (CONTRIBUTING.md §"Adding a new rule"). Corpus snapshot (`tests/corpus_snapshot.json.gz`) locks output across 1,500+ real-world Compose files; PRs that change findings show the diff. Rule-loader test catches mutation-untested code paths via `mutmut`. Where a rule has a spelling table, every equivalent spelling of a flagged primitive is generated from one table and asserted (`tests/test_CL0016_spellings.py`); a gap no real file uses is recorded there or on the rule's page rather than fixed on discovery (*Triage for a newly found gap* below). Every file a document can name (`include:`, `extends:`, `project_directory:`, `env_file:`, `.env`, `COMPOSE_FILE`, a linked Compose or override file, the discovered policy file) is crossed with every placement of its target (inside the project, inside the repository by path or by link, outside it, into `.git`, absolute) in one table, `tests/test_containment_matrix.py`, so a read site that drifts from the shared containment root fails a cell (ADR-038). |
+| 3 | Cause a false negative — slip a real misconfig past the linter  | Hardened-but-unusual syntax, alternate-form constructs          | Every rule ships positive *and* negative tests; `tests/compose_files/safe_*.yml` enforces hardened-but-unusual fixtures (CONTRIBUTING.md §"Adding a new rule"). Corpus snapshot (`tests/corpus_snapshot.json.gz`) locks output across 1,500+ real-world Compose files; PRs that change findings show the diff. Rule-loader test catches mutation-untested code paths via `mutmut`. Where a rule has a spelling table, every equivalent spelling of a flagged primitive is generated from one table and asserted (`tests/test_CL0016_spellings.py`, `tests/test_cap_and_security_opt_spellings.py`); a gap no real file uses is recorded there or on the rule's page rather than fixed on discovery (*Triage for a newly found gap* below). Every file a document can name (`include:`, `extends:`, `project_directory:`, `env_file:`, `.env`, `COMPOSE_FILE`, a linked Compose or override file, the discovered policy file) is crossed with every placement of its target (inside the project, inside the repository by path or by link, outside it, into `.git`, absolute) in one table, `tests/test_containment_matrix.py`, so a read site that drifts from the shared containment root fails a cell (ADR-038). |
 | 4 | Cause a false positive — make the linter fail benign files      | Adjacent-but-clean configs (named volumes, sub-form syntax)     | Same negative-test discipline as #3, plus the corpus snapshot regression gate.                                    |
 | 5 | Exfiltrate data from the linter or its host                     | Make the linter open a network connection                       | Product code performs no network I/O. Documented hardened `docker run` recipe pins `--network none` and is exercised in CI (`docker-smoke` matrix).                                            |
 | 6 | Compromise the linter via a poisoned dependency                 | Tampered package on PyPI                                         | All deps and dev-tools are hash-pinned in `requirements*.lock`; CI installs with `pip install --require-hashes`. Renovate updates lockfiles weekly; `pip-audit`, `dependency-review`, and OpenSSF Scorecard run continuously.   |
@@ -122,12 +122,15 @@ issue, and don't chase it.
 A spelling table is one entry per flagged primitive, with generators that
 derive each equivalent input from it, so a new row is covered by every
 generator and a new generator covers every row. CL-0016 has one
-(`tests/test_CL0016_spellings.py`). A generator is added only once a premise
-check or a recorded measurement shows the spelling reaches the same object;
-the table checks that the linter treats equivalent inputs alike, not that they
-are equivalent. Until a rule has its own table, a zero-prevalence spelling gap
-in it is recorded on the rule's page or in an issue, and fixed when the table
-lands.
+(`tests/test_CL0016_spellings.py`), and the capability and `security_opt`
+rules (CL-0003, CL-0006, CL-0009 and the six `cap_add` rules) share one
+(`tests/test_cap_and_security_opt_spellings.py`). A generator is added only
+once a premise check or a recorded measurement shows the spelling reaches the
+same object; the table checks that the linter treats equivalent inputs alike,
+not that they are equivalent. Until a rule has its own table, a
+zero-prevalence spelling gap in it is recorded on the rule's page or in an
+issue. When the table lands the gap becomes a row in it, an expected failure
+if the rule disagrees.
 
 ## Secure-design principles applied
 
