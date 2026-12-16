@@ -40,10 +40,8 @@ in the same mode:
   CL-0013 the same path mounted read-only, and neither owns a read-only mount
   of the executable, library and module trees.
 - **Fingerprint.** The same SARIF fingerprint, so respelling a mount never
-  re-keys an alert (ADR-024 §1). Target spellings, relative climbs and
-  ``${VAR:-…}`` hold today. A respelled absolute or ``~`` source does not: both
-  rules emit the source as written. Those cases are strict xfails
-  (``rule_disagrees``) until the evidence is cleaned (#1021).
+  re-keys an alert (ADR-024 §1). Both rules emit the source cleaned
+  (``evidence_host_path``), and the target cleaned too.
 
 Left out, with the reason:
 
@@ -55,7 +53,8 @@ Left out, with the reason:
   CL-0017: recorded on #1021, waiting on a demand count.
 - ``~`` cleaning beyond the three measured forms: ``~/``, ``~/.``, ``~//<dir>``
   and a ``~`` path inside ``${VAR:-…}``. Nothing in the repo records what
-  Compose does with them.
+  Compose does with them, and the evidence keeps such a source as written
+  (``test_an_unmeasured_tilde_spelling_keeps_its_evidence_as_written``).
 - A trailing slash on a source that is a file (the timezone files and the
   inert devices): every recorded measurement used a directory.
 - A Windows lint host.
@@ -108,12 +107,6 @@ _BASE_DIR = Path(__file__).resolve().parent
 Owner = tuple[str, Severity]
 _ROOT_WRITE: Owner = ("CL-0025", Severity.CRITICAL)
 _EXPOSED: Owner = ("CL-0013", Severity.HIGH)
-
-_RULE_DISAGREES = (
-    "the rule emits the source as written, so a respelling gets its own "
-    "fingerprint; ADR-024 §1 wants evidence normalized (#1021)"
-)
-
 
 # === The table ====================================================================
 
@@ -291,47 +284,29 @@ LONG_READ_ONLY: dict[str | None, bool] = {
 }
 
 
-@dataclass(frozen=True)
-class SourceSpelling:
-    case: str
-    written: str
-    # Whether the parser hands the rules the canonical path for this spelling.
-    # Where it does not, the rules see the source as written.
-    reaches_rules_as_written: bool
-
-
-def _source_spellings(bind: Bind) -> list[SourceSpelling]:
+def _source_spellings(bind: Bind) -> list[tuple[str, str]]:
     """Each way of writing the row's source that names the same host path."""
     source = bind.source
-    spellings = [SourceSpelling("canonical source", source, False)]
+    spellings = [("canonical source", source)]
     head, slash, tail = source.rpartition("/")
-
-    def respelled(case: str, written: str) -> None:
-        spellings.append(SourceSpelling(case, written, True))
 
     if source.startswith("~"):
         if slash:
             # The three forms measured after ``~``, and no others.
-            respelled("source with a trailing slash", f"{source}/")
-            respelled("source with /./", f"{head}/./{tail}")
-            respelled("source with ..", f"{head}/x/../{tail}")
+            spellings.append(("source with a trailing slash", f"{source}/"))
+            spellings.append(("source with /./", f"{head}/./{tail}"))
+            spellings.append(("source with ..", f"{head}/x/../{tail}"))
         return spellings
 
     if not bind.is_file:
-        respelled("source with a trailing slash", f"{source}/")
-    respelled("source with a leading //", f"/{source}")
+        spellings.append(("source with a trailing slash", f"{source}/"))
+    spellings.append(("source with a leading //", f"/{source}"))
     if head:
-        respelled("source with an interior //", f"{head}//{tail}")
-    respelled("source with /./", f"{head}/./{tail}")
-    respelled("source with ..", f"{head}/x/../{tail}")
-    spellings.append(
-        SourceSpelling("relative climb to the source", "../" * 40 + source[1:], False)
-    )
-    spellings.append(
-        SourceSpelling(
-            "source as a variable default", f"${{HOST_BIND_PATH:-{source}}}", False
-        )
-    )
+        spellings.append(("source with an interior //", f"{head}//{tail}"))
+    spellings.append(("source with /./", f"{head}/./{tail}"))
+    spellings.append(("source with ..", f"{head}/x/../{tail}"))
+    spellings.append(("relative climb to the source", "../" * 40 + source[1:]))
+    spellings.append(("source as a variable default", f"${{HOST_BIND_PATH:-{source}}}"))
     return spellings
 
 
@@ -357,35 +332,23 @@ class Spelling:
     # The ``volumes:`` entry, as YAML.
     entry: str
     read_only: bool
-    # Set where the rule is known to give this spelling its own fingerprint.
-    rule_disagrees: str | None = None
 
 
-def _both_syntaxes(
-    case: str, source: str, target: str, *, as_written: bool
-) -> list[Spelling]:
+def _both_syntaxes(case: str, source: str, target: str) -> list[Spelling]:
     """One source and target in short and long syntax, writable and read-only."""
-    disagrees = _RULE_DISAGREES if as_written else None
     return [
-        Spelling(f"{case}, short", _short(source, target, None), False, disagrees),
-        Spelling(f"{case}, short :ro", _short(source, target, "ro"), True, disagrees),
-        Spelling(f"{case}, long", _long(source, target, None), False, disagrees),
-        Spelling(
-            f"{case}, long read_only", _long(source, target, "true"), True, disagrees
-        ),
+        Spelling(f"{case}, short", _short(source, target, None), False),
+        Spelling(f"{case}, short :ro", _short(source, target, "ro"), True),
+        Spelling(f"{case}, long", _long(source, target, None), False),
+        Spelling(f"{case}, long read_only", _long(source, target, "true"), True),
     ]
 
 
 def _by_source(bind: Bind) -> list[Spelling]:
     return [
         spelling
-        for source in _source_spellings(bind)
-        for spelling in _both_syntaxes(
-            source.case,
-            source.written,
-            _TARGET,
-            as_written=source.reaches_rules_as_written,
-        )
+        for case, written in _source_spellings(bind)
+        for spelling in _both_syntaxes(case, written, _TARGET)
     ]
 
 
@@ -413,7 +376,7 @@ def _by_target(bind: Bind) -> list[Spelling]:
     return [
         spelling
         for case, target in TARGET_SPELLINGS
-        for spelling in _both_syntaxes(case, bind.source, target, as_written=False)
+        for spelling in _both_syntaxes(case, bind.source, target)
     ]
 
 
@@ -465,22 +428,12 @@ def _grade_cases() -> list[ParameterSet]:
 
 
 def _fingerprint_cases() -> list[ParameterSet]:
-    cases = []
-    for bind in BINDS:
-        for spelling in _spellings(bind):
-            if bind.owner(read_only=spelling.read_only) is None:
-                continue
-            marks = (
-                [pytest.mark.xfail(strict=True, reason=spelling.rule_disagrees)]
-                if spelling.rule_disagrees
-                else []
-            )
-            cases.append(
-                pytest.param(
-                    bind, spelling, id=f"{bind.source}: {spelling.case}", marks=marks
-                )
-            )
-    return cases
+    return [
+        pytest.param(bind, spelling, id=f"{bind.source}: {spelling.case}")
+        for bind in BINDS
+        for spelling in _spellings(bind)
+        if bind.owner(read_only=spelling.read_only) is not None
+    ]
 
 
 @pytest.mark.parametrize(("bind", "spelling"), _grade_cases())
@@ -515,6 +468,19 @@ def test_different_binds_keep_different_fingerprints() -> None:
         ]
         assert len(digests) > len(ROOT_EQUIVALENT_PATHS)
         assert len(set(digests)) == len(digests)
+
+
+@pytest.mark.parametrize("written", ["~/", "~/.", "~//.ssh", "~/.ssh//", "~/.ssh/."])
+def test_an_unmeasured_tilde_spelling_keeps_its_evidence_as_written(
+    written: str,
+) -> None:
+    """Evidence is cleaned only as far as Compose is recorded cleaning it.
+
+    Nothing records what Compose does with these, so the finding is identified
+    by the source exactly as the file has it.
+    """
+    found = _findings(_short(written, _TARGET, None))
+    assert [finding.evidence for finding in found] == [written]
 
 
 # === The table against the rules and the measurements =============================

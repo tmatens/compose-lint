@@ -9,6 +9,7 @@ from compose_lint.models import Finding, RuleMetadata, Severity
 from compose_lint.rules import BaseRule, register_rule
 from compose_lint.rules._mounts import (
     TIMEZONE_FILES,
+    evidence_host_path,
     iter_bind_mounts,
     match_prefix,
     normalize_host_path,
@@ -267,7 +268,7 @@ class SensitiveMountRule(BaseRule):
                 rule_id="CL-0013",
                 severity=Severity.HIGH,
                 service=service_name,
-                evidence=mount.host_path,
+                evidence=evidence_host_path(mount.host_path),
                 target=mount.target,
                 message=(
                     f"Service mounts sensitive host path '{quoted(mount.host_path)}' "

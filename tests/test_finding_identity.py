@@ -266,7 +266,9 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /run/containerd/containerd.sock:/s2:ro
-      - /etc:/host-etc:ro
+      # Written with a trailing slash, and doubled slashes in sink2: the
+      # host-bind rules' evidence is the cleaned source, `/etc` (#1021).
+      - /etc/:/host-etc:ro
     tmpfs: ["/c1:exec", "/c2:suid"]
     devices:
       - /dev/sda:/dev/sda
@@ -287,7 +289,7 @@ services:
       POSTGRES_PASSWORD: hunter2
       DATABASE_URL: "postgres://u:p@db:5432/x"
     volumes:
-      - /etc:/host-etc-rw
+      - //etc//:/host-etc-rw
       - /srv/data:/data:shared
     cap_add: [SYS_TIME, SYSLOG]
 """
@@ -468,6 +470,16 @@ _SAME = {
         "CL-0013",
         "    volumes: ['/etc:/a/b:ro']\n",
         "    volumes: ['/etc:/a//c/../b:ro']\n",
+    ),
+    "source trailing slash": (
+        "CL-0013",
+        "    volumes: ['/etc:/host-etc:ro']\n",
+        "    volumes: ['/etc/:/host-etc:ro']\n",
+    ),
+    "source doubled slash, /./ and ..": (
+        "CL-0025",
+        "    volumes: ['/etc/ssh:/data']\n",
+        "    volumes: ['//etc/./x/..//ssh/:/data']\n",
     ),
     "short versus long syntax": (
         "CL-0025",

@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A host path keeps its Code Scanning alert however it is spelled.** The
+  SARIF fingerprint of a CL-0013 or CL-0025 finding was derived from the
+  mount's host source as written, so `/etc`, `/etc/`, `//etc` and `/etc/.`
+  were four identities for one directory, and adding a trailing slash closed
+  an alert and opened the same finding as new. The fingerprint is now derived
+  from the cleaned source, the same form the rules match on. **This re-keys
+  existing alerts once, for sources written with a trailing slash, a doubled
+  slash, or a `.` or `..` segment:** on upgrade, GitHub closes them and opens
+  the same findings as new, so dismissals on them are lost. An alert for a
+  source already written clean keeps its identity. No finding fires
+  differently, no other rule's fingerprint changes, and messages and the JSON
+  and text output are unchanged. Of 3,394 files from the test corpus that
+  were checked (about 30% of it), 18 flagged binds in 13 files write a
+  trailing slash and none uses the other spellings. See the amendment to
+  [ADR-024](docs/adr/024-finding-identity-is-not-prose.md) (#1021).
 - **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:dc94dbd0…`; its diff since the previous release lists each package that moved.
 
 ### Fixed

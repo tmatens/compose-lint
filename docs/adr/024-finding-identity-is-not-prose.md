@@ -163,6 +163,35 @@ SARIF gives both the one fingerprint their shared evidence produces.
 `tests/test_finding_identity.py` and the capability and `security_opt`
 spelling table assert both halves: a finding per entry, and one fingerprint.
 
+**Amendment (2026-12-16, issue #1021): a host bind's evidence is its cleaned
+source.**
+
+CL-0013 and CL-0025 matched a host source after cleaning it, then emitted it
+as written. `/etc`, `/etc/`, `//etc` and `/etc/.` are one directory and were
+four alerts; adding a trailing slash closed an alert and opened the same
+finding as new. §1 was not applied to these two rules' evidence.
+
+1. Their evidence is now the source cleaned the way the rules clean it to
+   match: doubled slashes collapsed, `.` and `..` segments folded, a trailing
+   slash removed. A relative source was already resolved against the project
+   directory before the rules saw it.
+2. A source that starts with `~` is cleaned only as far as Compose was
+   measured to clean one (Docker 29.9.3, Compose 5.7.1): `~/.ssh/`,
+   `~/./.ssh` and `~/x/../.ssh` all become `~/.ssh`. A doubled slash, a
+   trailing `/.` and `~/` or `~/.` alone keep the source as written, because
+   what Compose makes of those was not measured.
+3. Messages and fix text still quote the source as the file writes it. Only
+   the fingerprint changes.
+4. CL-0001 has the same gap for a respelled socket path and is not changed
+   here.
+
+`tests/test_host_bind_spellings.py` asserts that every source spelling of a
+bind keeps that bind's fingerprint. Demand was counted on the part of the
+corpus that was available (3,394 files, about 30%): 18 flagged binds across
+13 files write the source with a trailing slash; none writes a doubled slash,
+`/./` or `..`, or respells a `~` source. Under `compatibility.md` this is a
+change to how these rules derive identity, a MINOR announced under `Changed`.
+
 A target or port built from a variable depends on whether `.env` is present,
 as a host path already did; about 1% of volume targets in the 11,111-file
 corpus contain one.
