@@ -21,9 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read-only disclosure instead of by CL-0025, and the same spellings on a path
   whose read-only mount is exempt (`/usr/bin`, `/lib/modules`, the timezone
   files) produced no finding. They are now graded as the writable mounts they
-  are; `rw,ro` stays read-only. A new premise check measures twelve mode
-  spellings against a live container. No file in the corpus sample uses one of
-  the affected spellings (#1021).
+  are; `rw,ro` stays read-only. The same applies to the mode written on a
+  named volume that is a host bind underneath (`driver_opts` with
+  `type: none` and a `device:` path): `data:/x:ro,rw` is now a writable mount
+  of that host path. The volume's own `o:` options are read as before. A new
+  premise check mounts fourteen mode spellings through Compose and attempts a
+  write. These spellings are rare: of 3,394 files from the test corpus that
+  were checked (about 30% of it), none writes `ro` and `rw` together, pads a
+  mode with a space, or writes one in upper case, so no finding on those
+  files changes (#1021).
 
 ## [1.11.1] - 2026-12-12
 
