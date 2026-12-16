@@ -2026,6 +2026,85 @@ def _cl0025_module_tree() -> tuple[bool, str]:
     return ok, f"rw /lib/modules bind={rw!r}, seen ro={seen!r}, ro bind={ro!r}"
 
 
+def _short_mode_cases() -> list[tuple[str, str]]:
+    """Short-syntax mode strings and whether the bind they make is writable.
+
+    The expectation is Compose's own parser (compose-go ``format/volume.go``):
+    the mode is split on commas, each token is compared exactly -- no trimming,
+    no case folding -- ``ro`` sets read-only, ``rw`` clears it, and an unknown
+    token is ignored. So the *last* of ``ro``/``rw`` decides, and a padded or
+    upper-case ``ro`` is not ``ro`` at all.
+    """
+    return [
+        ("ro", "REFUSED"),
+        ("rw", "WROTE"),
+        ("ro,rw", "WROTE"),
+        ("rw,ro", "REFUSED"),
+        ("ro,z,rw", "WROTE"),
+        ("rw,z,ro", "REFUSED"),
+        ("ro,rw,ro", "REFUSED"),
+        ("z,ro", "REFUSED"),
+        ("ro,z", "REFUSED"),
+        (" ro", "WROTE"),
+        ("ro ", "WROTE"),
+        ("\tro", "WROTE"),
+        ("z, ro", "WROTE"),
+        ("RO", "WROTE"),
+    ]
+
+
+def _cl0025_short_mode_tokens() -> tuple[bool, str]:
+    """The last ``ro``/``rw`` token of a short-syntax mode decides the mount.
+
+    CL-0025 grades the writable half of a host bind and CL-0013 the read-only
+    half, so both depend on reading the mode the way Compose does. Reading any
+    ``ro`` token as read-only graded ``/usr/bin:/x:ro,rw`` as a read-only bind
+    -- no finding -- while the container could write to it.
+
+    Each spelling binds one scratch host directory through ``docker compose
+    run`` and attempts a write; nothing outside that directory is touched.
+    Every service sets ``network_mode: none``: ``compose run`` otherwise
+    creates the project's default network and ``--rm`` removes only the
+    container, so each run of this check left a ``<project>_default`` network
+    on the daemon.
+    """
+    cases = _short_mode_cases()
+    seen: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        host = Path(tmp) / "host"
+        host.mkdir()
+        services = "".join(
+            f"  s{i}:\n"
+            f"    image: {IMAGE}\n"
+            f"    network_mode: none\n"
+            f"    command: [sh, -c, 'echo x > /m/probe 2>/dev/null "
+            f"&& echo WROTE || echo REFUSED']\n"
+            f"    volumes:\n"
+            f"      - {json.dumps(f'{host}:/m:{mode}')}\n"
+            for i, (mode, _) in enumerate(cases)
+        )
+        path = Path(tmp) / "compose.yml"
+        path.write_text("services:\n" + services)
+        for i in range(len(cases)):
+            proc = subprocess.run(
+                ["docker", "compose", "-f", str(path), "run", "--rm", f"s{i}"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            seen.append(proc.stdout.strip())
+    wrong = [
+        f"{mode!r}: {got!r}, expected {want!r}"
+        for (mode, want), got in zip(cases, seen, strict=True)
+        if got != want
+    ]
+    if wrong:
+        return False, "; ".join(wrong)
+    return True, ", ".join(
+        f"{mode!r}={got}" for (mode, _), got in zip(cases, seen, strict=True)
+    )
+
+
 def _cl0026() -> tuple[bool, str]:
     """Memory and CPU are both unbounded by default; a limit bounds them.
 
@@ -2305,6 +2384,11 @@ CHECKS: list[tuple[str, str, Callable[[], tuple[bool | None, str]]]] = [
         "CL-0025",
         "premise: rw /lib/modules bind plants a file where the host loads modules",
         _cl0025_module_tree,
+    ),
+    (
+        "CL-0025",
+        "premise: the last ro/rw token of a short-syntax mode decides the mount",
+        _cl0025_short_mode_tokens,
     ),
     (
         "CL-0001",

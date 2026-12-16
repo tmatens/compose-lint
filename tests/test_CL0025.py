@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from compose_lint.models import Severity
 from compose_lint.parser import load_compose, loads
 from compose_lint.rules.CL0025_writable_host_root import WritableHostRootMountRule
@@ -51,6 +53,22 @@ class TestWritableHostRootMountRule:
         for path in ("/etc", "/root", "/boot", "/var/lib/docker", "/proc"):
             assert self._inline(f'"{path}:/host:ro"') == [], path
 
+    @pytest.mark.parametrize("mode", ["ro,rw", "ro,z,rw", " ro", "ro ", "z, ro", "RO"])
+    def test_a_mode_compose_mounts_writable_is_this_rule(self, mode: str) -> None:
+        """Compose compares each comma-separated token exactly and lets the
+        last of `ro`/`rw` decide, so none of these is a read-only mount.
+        Reading any stripped `ro` token as read-only graded them CL-0013's, or
+        nothing at all for a member whose grant is write-only.
+        """
+        for path in ("/etc", "/usr/bin", "/lib/modules"):
+            findings = self._inline(f'"{path}:/host:{mode}"')
+            assert [f.severity for f in findings] == [Severity.CRITICAL], path
+
+    @pytest.mark.parametrize("mode", ["rw,ro", "rw,z,ro", "ro,rw,ro", "ro,z", "z,ro"])
+    def test_a_mode_compose_mounts_read_only_is_not_this_rule(self, mode: str) -> None:
+        for path in ("/etc", "/usr/bin", "/lib/modules"):
+            assert self._inline(f'"{path}:/host:{mode}"') == [], path
+
     def test_whole_root_is_cl0001_not_this_rule(self) -> None:
         """`/` holds the daemon socket, so CL-0001 owns it in both modes — it is
         not this rule's, in either mode."""
@@ -66,6 +84,13 @@ class TestWritableHostRootMountRule:
         for path in ("/etc/localtime", "/etc/timezone"):
             assert self._inline(f"{path}:{path}") == [], path
             assert self._inline(f"{path}:{path}:ro") == [], path
+
+    def test_a_writable_timezone_file_is_not_this_rule_in_any_mode(self) -> None:
+        """`ro,rw` makes the timezone bind writable, which is still CL-0013's
+        HIGH and never this rule's CRITICAL."""
+        for path in ("/etc/localtime", "/etc/timezone"):
+            for mode in ("ro,rw", "rw,ro", " ro"):
+                assert self._inline(f'"{path}:{path}:{mode}"') == [], (path, mode)
 
     def test_subpaths_are_covered(self) -> None:
         findings = self._inline("/etc/cron.d:/host-cron")
