@@ -264,10 +264,11 @@ services:
         published: "53"
         protocol: udp
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /run/containerd/containerd.sock:/s2:ro
-      # Written with a trailing slash, and doubled slashes in sink2: the
-      # host-bind rules' evidence is the cleaned source, `/etc` (#1021).
+      # These sources are written with doubled slashes, `/./` and a trailing
+      # slash (and sink2's with doubled slashes): the host-bind rules'
+      # evidence is the cleaned source (#1021).
+      - //var/run/docker.sock:/var/run/docker.sock
+      - /run/./containerd/containerd.sock:/s2:ro
       - /etc/:/host-etc:ro
     tmpfs: ["/c1:exec", "/c2:suid"]
     devices:

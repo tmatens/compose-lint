@@ -8,7 +8,11 @@ from compose_lint._output import quoted
 from compose_lint._scalar import as_scalar_text
 from compose_lint.models import Finding, RuleMetadata, Severity
 from compose_lint.rules import BaseRule, register_rule
-from compose_lint.rules._mounts import iter_bind_mounts, normalize_host_path
+from compose_lint.rules._mounts import (
+    evidence_host_path,
+    iter_bind_mounts,
+    normalize_host_path,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -196,7 +200,7 @@ class DockerSocketRule(BaseRule):
                 rule_id="CL-0001",
                 severity=Severity.CRITICAL,
                 service=service_name,
-                evidence=host_path,
+                evidence=evidence_host_path(host_path),
                 target=mount.target,
                 message=message,
                 line=mount.line,

@@ -1,10 +1,11 @@
-"""Host bind mounts: every spelling of every CL-0013 and CL-0025 path, from one table.
+"""Host bind mounts: every spelling of the paths three rules claim, from one table.
 
 Threat-model row #3 (``docs/ASSURANCE.md``) puts "alternate-form constructs" in
 scope. A host bind can be written in short or long syntax, with a source that
 Docker cleans before it mounts, a mode in several token orders, and a target
-Compose cleans too. Each path the two rules claim is one row in ``BINDS``,
-built from the rules' own tuples so that a new member is a new row; the
+Compose cleans too. Each path CL-0013 and CL-0025 claim is one row in
+``BINDS``, as is each socket directory and a path for each runtime socket
+CL-0001 claims, built from the rules' own tuples so that a new member is a new row; the
 generators derive every spelling from a row, so a new row is covered by every
 generator and a new generator covers every row (#1021).
 ``tests/test_CL0016_spellings.py`` is the model.
@@ -38,9 +39,10 @@ in the same mode:
 - **Grade.** The same rule and severity, or no finding at all. The mode decides
   which rule owns a row: CL-0025 owns a root-equivalent path mounted writable,
   CL-0013 the same path mounted read-only, and neither owns a read-only mount
-  of the executable, library and module trees.
+  of the executable, library and module trees. CL-0001 owns a control socket,
+  or a directory holding one, in either mode.
 - **Fingerprint.** The same SARIF fingerprint, so respelling a mount never
-  re-keys an alert (ADR-024 §1). Both rules emit the source cleaned
+  re-keys an alert (ADR-024 §1). Each rule emits the source cleaned
   (``evidence_host_path``), and the target cleaned too.
 
 Left out, with the reason:
@@ -49,14 +51,18 @@ Left out, with the reason:
   refuses each, so no such file starts.
 - ``${VAR}`` with no default, ``$HOME`` and ``~user``: the rules deliberately
   claim no host path for them (ADR-023).
-- The ``o:`` option string on a named volume, the ``:z:x,ro`` mode and
-  CL-0017: recorded on #1021, waiting on a demand count.
+- The ``o:`` option string on a named volume and the ``:z:x,ro`` mode: no
+  demand. In the 11,111-file corpus all 41 bind-backed volumes write ``o: bind``
+  and no mode has an extra colon.
+- CL-0017, whose evidence is the whole entry as written: recorded on #1021. One
+  of its 7 corpus findings writes a trailing slash, on the target.
+- A whole-root mount: ``tests/test_CL0001.py::TestRootSpellingNormalisation``.
 - ``~`` cleaning beyond the three measured forms: ``~/``, ``~/.``, ``~//<dir>``
   and a ``~`` path inside ``${VAR:-…}``. Nothing in the repo records what
   Compose does with them, and the evidence keeps such a source as written
   (``test_an_unmeasured_tilde_spelling_keeps_its_evidence_as_written``).
-- A trailing slash on a source that is a file (the timezone files and the
-  inert devices): every recorded measurement used a directory.
+- A trailing slash on a source that is a file (the timezone files, the inert
+  devices and the sockets): every recorded measurement used a directory.
 - A Windows lint host.
 """
 
@@ -76,6 +82,7 @@ from compose_lint.formatters.sarif import _partial_fingerprints
 from compose_lint.models import Severity
 from compose_lint.parser import loads
 from compose_lint.rules._mounts import TIMEZONE_FILES
+from compose_lint.rules.CL0001_docker_socket import _RUNTIME_SOCKETS, _SOCKET_DIRS
 from compose_lint.rules.CL0013_sensitive_mount import (
     _EXPOSED_PATHS,
     _HOME_CREDENTIAL_DIRS,
@@ -98,7 +105,7 @@ PREMISE_SCRIPT = (
     Path(__file__).resolve().parent.parent / "scripts" / "validate_rule_premises.py"
 )
 
-_RULES = ("CL-0013", "CL-0025")
+_RULES = ("CL-0001", "CL-0013", "CL-0025")
 
 # An absolute directory for a relative source to resolve against. Any will do:
 # the climb below saturates at the root whatever it is.
@@ -107,6 +114,7 @@ _BASE_DIR = Path(__file__).resolve().parent
 Owner = tuple[str, Severity]
 _ROOT_WRITE: Owner = ("CL-0025", Severity.CRITICAL)
 _EXPOSED: Owner = ("CL-0013", Severity.HIGH)
+_SOCKET: Owner = ("CL-0001", Severity.CRITICAL)
 
 # === The table ====================================================================
 
@@ -116,7 +124,7 @@ class Bind:
     # The host path in its canonical spelling: what Docker mounts.
     source: str
     # The rule and severity that own the mount in each mode. ``None`` is a
-    # mount neither rule may report.
+    # mount none of the rules may report.
     writable: Owner | None
     read_only: Owner | None
     # A regular file or a device node, not a directory.
@@ -184,6 +192,21 @@ PREFIX_SIBLINGS: dict[str, str] = {
     "/home": "/homestead",
 }
 
+# A host path for each control socket CL-0001 names. Its rule matches the marker
+# anywhere in the path, so one path per marker stands for the rest.
+SOCKET_PATHS: dict[str, str] = {
+    "docker.sock": "/var/run/docker.sock",
+    "containerd.sock": "/run/containerd/containerd.sock",
+    "crio.sock": "/run/crio/crio.sock",
+    "podman.sock": "/run/podman/podman.sock",
+    "systemd/private": "/run/systemd/private",
+}
+
+# The one marker with a ``/`` in it. CL-0001 looks for it in the source as
+# written, so a spelling that splits it is graded by CL-0013 instead: see
+# ``test_a_respelled_systemd_socket_is_still_a_control_socket``.
+_SPLIT_MARKER = "systemd/private"
+
 _USER_HOME = f"{_HOME_ROOT}/alice"
 
 
@@ -197,6 +220,15 @@ def _quiet(source: str, *, is_file: bool = False) -> Bind:
 
 def _binds() -> tuple[Bind, ...]:
     rows: list[Bind] = []
+
+    # --- CL-0001: a control socket, or a directory holding one, in any mode ---
+    for directory in _SOCKET_DIRS:
+        if directory != "/":
+            rows.append(Bind(directory, _SOCKET, _SOCKET))
+    rows.append(Bind("/var", _SOCKET, _SOCKET))
+    for marker, path in SOCKET_PATHS.items():
+        if marker != _SPLIT_MARKER:
+            rows.append(Bind(path, _SOCKET, _SOCKET, is_file=True))
 
     # --- CL-0025: matched by descent, so a child path is the member's ---------
     for member in ROOT_EQUIVALENT_PATHS:
@@ -396,7 +428,7 @@ def _spellings(bind: Bind) -> list[Spelling]:
 
 @functools.cache
 def _findings(entry: str) -> tuple[Finding, ...]:
-    """What the two rules report for one ``volumes:`` entry.
+    """What the three rules report for one ``volumes:`` entry.
 
     Through the parser and the engine rather than each rule's ``check``, so a
     case fails whichever of the three changes what a spelling means. Cached
@@ -483,6 +515,48 @@ def test_an_unmeasured_tilde_spelling_keeps_its_evidence_as_written(
     assert [finding.evidence for finding in found] == [written]
 
 
+@pytest.mark.parametrize(
+    ("written", "evidence"),
+    [
+        ("~/./.docker/run/docker.sock", "~/.docker/run/docker.sock"),
+        ("~/x/../.docker/run/docker.sock", "~/.docker/run/docker.sock"),
+        ("~//.docker/run/docker.sock", "~//.docker/run/docker.sock"),
+    ],
+)
+def test_a_socket_below_the_home_is_cleaned_like_any_other_tilde_source(
+    written: str, evidence: str
+) -> None:
+    """Not a row: CL-0013 reports the credential directory it sits in as well."""
+    found = _findings(_short(written, _TARGET, None))
+    assert {(f.rule_id, f.evidence) for f in found} == {
+        ("CL-0001", evidence),
+        ("CL-0013", evidence),
+    }
+
+
+def test_the_systemd_socket_is_a_control_socket() -> None:
+    (found,) = _findings(_short(SOCKET_PATHS[_SPLIT_MARKER], _TARGET, None))
+    assert (found.rule_id, found.severity) == _SOCKET
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "CL-0001 looks for 'systemd/private' in the source as written, so a "
+        "respelling that splits it is CL-0013 HIGH. Corpus demand: 0."
+    ),
+)
+@pytest.mark.parametrize(
+    "written",
+    ["/run/systemd//private", "/run/systemd/./private", "/run/systemd/x/../private"],
+)
+def test_a_respelled_systemd_socket_is_still_a_control_socket(written: str) -> None:
+    graded = [
+        (f.rule_id, f.severity) for f in _findings(_short(written, _TARGET, None))
+    ]
+    assert graded == [_SOCKET]
+
+
 # === The table against the rules and the measurements =============================
 
 
@@ -511,6 +585,12 @@ def test_every_pattern_has_a_prefix_sibling() -> None:
         assert sibling.startswith(pattern), sibling
         assert sibling[len(pattern)] != "/", sibling
         assert sibling not in _patterns(), sibling
+
+
+def test_every_socket_marker_has_a_path() -> None:
+    assert set(SOCKET_PATHS) == set(_RUNTIME_SOCKETS)
+    for marker, path in SOCKET_PATHS.items():
+        assert marker in path, path
 
 
 def test_every_exact_member_has_a_child() -> None:

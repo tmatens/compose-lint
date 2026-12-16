@@ -125,7 +125,7 @@ generator and a new generator covers every row. CL-0016 has one
 (`tests/test_CL0016_spellings.py`), the capability and `security_opt`
 rules (CL-0003, CL-0006, CL-0009 and the six `cap_add` rules) share one
 (`tests/test_cap_and_security_opt_spellings.py`), and the host-bind rules
-(CL-0013 and CL-0025) share one (`tests/test_host_bind_spellings.py`). A generator is added only
+(CL-0001, CL-0013 and CL-0025) share one (`tests/test_host_bind_spellings.py`). A generator is added only
 once a premise check or a recorded measurement shows the spelling reaches the
 same object; the table checks that the linter treats equivalent inputs alike,
 not that they are equivalent. Until a rule has its own table, a
