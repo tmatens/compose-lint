@@ -28,8 +28,9 @@ CIS_REF = (
     "mounted inside any containers"
 )
 
-# Control sockets a mount can name directly. Matched as a substring so both
-# short- and long-syntax mounts are covered.
+# Control sockets a mount can name directly. Matched as a substring of the
+# cleaned host path: `systemd/private` spans a separator, so `systemd//private`
+# would miss it as written.
 #
 # containerd.sock is core Docker coverage, not multi-engine support: Docker
 # Engine *is* containerd since 18.09, so a plain Docker host always runs it —
@@ -99,6 +100,15 @@ def _matched_socket_dir(host_path: str) -> str | None:
     return None
 
 
+def _named_runtime(host_path: str) -> str | None:
+    """The runtime whose control socket this path names, in any spelling."""
+    normalized = normalize_host_path(host_path)
+    return next(
+        (name for marker, name in _RUNTIME_SOCKETS.items() if marker in normalized),
+        None,
+    )
+
+
 def claims_host_path(host_path: str) -> bool:
     """Whether CL-0001 owns this mount — by socket directory or socket name.
 
@@ -112,7 +122,7 @@ def claims_host_path(host_path: str) -> bool:
     """
     if _matched_socket_dir(host_path) is not None:
         return True
-    return any(marker in host_path for marker in _RUNTIME_SOCKETS)
+    return _named_runtime(host_path) is not None
 
 
 @register_rule
@@ -170,14 +180,7 @@ class DockerSocketRule(BaseRule):
             # grants nothing, so it was never a risk. A host socket is always
             # the host side in short syntax and `source:` in long syntax, so
             # nothing real is missed.
-            runtime = next(
-                (
-                    name
-                    for marker, name in _RUNTIME_SOCKETS.items()
-                    if marker in host_path
-                ),
-                None,
-            )
+            runtime = _named_runtime(host_path)
             if runtime is not None:
                 message = (
                     f"{runtime} runtime socket mounted via '{quoted(volume_str)}'. "

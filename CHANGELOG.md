@@ -39,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every spelling of systemd's private socket is CL-0001.** The rule looked for
+  a socket's name in the host source as written, so `/run/systemd//private`,
+  `/run/systemd/./private` and `/run/systemd/x/../private` were reported by
+  CL-0013 at HIGH instead of by CL-0001 at CRITICAL. Docker mounts the same
+  socket for all of them. The name is now looked for in the cleaned path. For
+  the same reason, a path that only passes through a socket's name
+  (`/srv/docker.sock/../data`) no longer fires. No file in the 11,111-file test
+  corpus is graded differently.
 - **A short-syntax mount mode is read the way Compose reads it.** Compose
   splits the mode on commas, compares each token exactly, and lets the last of
   `ro` and `rw` decide. compose-lint took any `ro` token, with surrounding
