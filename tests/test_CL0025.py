@@ -85,6 +85,13 @@ class TestWritableHostRootMountRule:
             assert self._inline(f"{path}:{path}") == [], path
             assert self._inline(f"{path}:{path}:ro") == [], path
 
+    def test_a_writable_timezone_file_is_not_this_rule_in_any_mode(self) -> None:
+        """`ro,rw` makes the timezone bind writable, which is still CL-0013's
+        HIGH and never this rule's CRITICAL."""
+        for path in ("/etc/localtime", "/etc/timezone"):
+            for mode in ("ro,rw", "rw,ro", " ro"):
+                assert self._inline(f'"{path}:{path}:{mode}"') == [], (path, mode)
+
     def test_subpaths_are_covered(self) -> None:
         findings = self._inline("/etc/cron.d:/host-cron")
         assert len(findings) == 1

@@ -220,6 +220,36 @@ class TestTimezoneExemption:
         )
         assert len(self._check(content)) == 1
 
+    def test_a_conflicting_mode_on_a_timezone_file_follows_the_last_token(
+        self,
+    ) -> None:
+        """`ro,rw` is a writable timezone bind and fires; `rw,ro` is exempt.
+
+        The exemption is for the read-only mount, so it has to read the mode
+        the way Compose does. Taking any `ro` token as read-only exempted
+        `/etc/localtime:/etc/localtime:ro,rw`, a mount the container can write.
+        """
+        for path in ("/etc/localtime", "/etc/timezone"):
+            for mode in ("ro,rw", " ro", "RO"):
+                data, lines = loads(
+                    "services:\n  a:\n    image: x\n    volumes:\n"
+                    f'      - "{path}:{path}:{mode}"\n'
+                )
+                findings = list(
+                    self.rule.check("a", data["services"]["a"], data, lines)
+                )
+                assert len(findings) == 1, (path, mode)
+                assert findings[0].severity == Severity.HIGH
+                assert "timezone" in findings[0].message
+            for mode in ("rw,ro", "ro,z"):
+                data, lines = loads(
+                    "services:\n  a:\n    image: x\n    volumes:\n"
+                    f'      - "{path}:{path}:{mode}"\n'
+                )
+                assert (
+                    list(self.rule.check("a", data["services"]["a"], data, lines)) == []
+                ), (path, mode)
+
     def test_long_syntax_quoted_readonly_localtime_exempt(self) -> None:
         # A quoted `read_only: "true"` is coerced like Docker does (issue #514).
         content = (
