@@ -237,7 +237,7 @@ EVIDENCE_CONTRACT = {
     # the whole suite green, and evidence is the SARIF fingerprint — so every
     # alert for these rules could be silently re-keyed. The collision test
     # below catches only the degenerate case where values collapse together.
-    "CL-0017": {"/srv/data:/data:shared"},
+    "CL-0017": {"/srv/data"},
     "CL-0020": {"POSTGRES_PASSWORD"},
     "CL-0021": {"DATABASE_URL"},
     "CL-0025": {"/etc"},
@@ -355,6 +355,7 @@ TARGET_CONTRACT = {
     "CL-0013": {("/etc", "/host-etc")},
     # The device only; a cgroup rule places no node and carries no target.
     "CL-0016": {("/dev/sda", "/dev/sda")},
+    "CL-0017": {("/srv/data", "/data")},
     "CL-0025": {("/etc", "/host-etc-rw")},
 }
 
@@ -432,6 +433,14 @@ _DISTINCT = {
         "CL-0025",
         "    volumes: ['/etc/app:/data', '/etc/app:/config']\n",
     ),
+    "one source shared at two targets, long syntax": (
+        "CL-0017",
+        "    volumes:\n"
+        "      - {type: bind, source: /srv, target: /a,"
+        " bind: {propagation: shared}}\n"
+        "      - {type: bind, source: /srv, target: /b,"
+        " bind: {propagation: shared}}\n",
+    ),
     "one device at two targets": (
         "CL-0016",
         "    devices: ['/dev/sda:/dev/sda', '/dev/sda:/dev/xvda']\n",
@@ -486,6 +495,22 @@ _SAME = {
         "CL-0025",
         "    volumes: ['/etc:/data']\n",
         "    volumes: [{type: bind, source: /etc, target: /data}]\n",
+    ),
+    "shared mount, source and target respelled": (
+        "CL-0017",
+        "    volumes: ['/srv:/data:shared']\n",
+        "    volumes: ['//srv/:/x/..//data/:shared']\n",
+    ),
+    "shared mount, another mode option": (
+        "CL-0017",
+        "    volumes: ['/srv:/data:shared']\n",
+        "    volumes: ['/srv:/data:ro,rshared']\n",
+    ),
+    "shared mount, short versus long syntax": (
+        "CL-0017",
+        "    volumes: ['/srv:/data:shared']\n",
+        "    volumes: [{type: bind, source: /srv, target: /data,"
+        " bind: {propagation: shared}}]\n",
     ),
     "device without and with its target": (
         "CL-0016",

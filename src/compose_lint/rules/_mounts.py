@@ -92,11 +92,11 @@ def normalize_container_path(path: str) -> str:
     return normalized
 
 
-def _written_target(value: Any) -> str:
-    """A ``target:`` value as text, or ``""`` when absent or not a scalar.
+def _written_text(value: Any) -> str:
+    """A mount field as text, or ``""`` when absent or not a scalar.
 
     Not :func:`as_scalar_text` alone: it renders a YAML ``null`` as ``"None"``,
-    which would become a target named ``None``.
+    which would become a path named ``None``.
     """
     if value is None:
         return ""
@@ -287,7 +287,7 @@ def iter_bind_mounts(
             vtype = volume.get("type")
             if not isinstance(source, str):
                 continue
-            written_target = _written_target(volume.get("target"))
+            written_target = _written_text(volume.get("target"))
             if vtype == "bind" or source.startswith(("/", "~")):
                 host_path = source
                 read_only = as_bool(volume.get("read_only")) is True
@@ -320,7 +320,7 @@ def iter_bind_mounts(
                 name = ref
             elif isinstance(ref, dict) and isinstance(ref.get("source"), str):
                 name = ref["source"]
-                written = _written_target(ref.get("target"))
+                written = _written_text(ref.get("target"))
             else:
                 continue
             if name not in entries:

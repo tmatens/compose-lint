@@ -182,6 +182,12 @@ finding as new. §1 was not applied to these three rules' evidence.
    what Compose makes of those was not measured.
 3. Messages and fix text still quote the source as the file writes it. Only
    the fingerprint changes.
+4. CL-0017 takes the same identity. It used the whole short-syntax entry,
+   mode included, and only the source in long syntax, so an unrelated mode
+   option re-keyed an alert and one source shared at two long-syntax targets
+   was one alert. Its evidence is now the cleaned source, and its target joins
+   the digest as it does for the other mount rules. This re-keys every CL-0017
+   alert once: 7 in the corpus, counted apart from the table below.
 
 `tests/test_host_bind_spellings.py` asserts that every source spelling of a
 bind keeps that bind's fingerprint. Measured on the 11,111-file corpus, the

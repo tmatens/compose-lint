@@ -54,8 +54,8 @@ Left out, with the reason:
 - The ``o:`` option string on a named volume and the ``:z:x,ro`` mode: no
   demand. In the 11,111-file corpus all 41 bind-backed volumes write ``o: bind``
   and no mode has an extra colon.
-- CL-0017, whose evidence is the whole entry as written: recorded on #1021. One
-  of its 7 corpus findings writes a trailing slash, on the target.
+- CL-0017, which fires on the propagation and not on the path. Its identity
+  across spellings is in ``tests/test_finding_identity.py``.
 - A whole-root mount: ``tests/test_CL0001.py::TestRootSpellingNormalisation``.
 - ``~`` cleaning beyond the three measured forms: ``~/``, ``~/.``, ``~//<dir>``
   and a ``~`` path inside ``${VAR:-…}``. Nothing in the repo records what

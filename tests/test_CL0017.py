@@ -61,6 +61,25 @@ class TestSharedMountRule:
         findings = list(self.rule.check("a", data["services"]["a"], data, lines))
         assert len(findings) == 1
 
+    def _identity(self, entry: str) -> tuple[str | None, str | None]:
+        data, lines = loads(
+            f"services:\n  a:\n    image: nginx:1.27\n    volumes:\n      - {entry}\n"
+        )
+        (found,) = self.rule.check("a", data["services"]["a"], data, lines)
+        return found.evidence, found.target
+
+    def test_a_colon_in_the_source_stays_in_the_source(self) -> None:
+        assert self._identity('"${DIR:?unset}:/data/:shared"') == (
+            "${DIR:?unset}",
+            "/data",
+        )
+
+    def test_a_long_mount_without_source_or_target_still_reports(self) -> None:
+        assert self._identity("{type: bind, bind: {propagation: shared}}") == (
+            "<long-syntax mount>",
+            None,
+        )
+
     def test_rslave_no_findings(self) -> None:
         # rslave/slave propagate host -> container only; not flagged.
         data, lines = loads(

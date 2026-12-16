@@ -19,12 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slash, or a `.` or `..` segment:** on upgrade, GitHub closes them and opens
   the same findings as new, so dismissals on them are lost. An alert for a
   source already written clean keeps its identity. No finding fires
-  differently, no other rule's fingerprint changes, and messages and the JSON
+  differently, and messages and the JSON
   and text output are unchanged. In the 11,111-file
   test corpus this re-keys 61 of 1,505 alerts for the three rules: 1 of 896 for
   CL-0001, 49 of 501 for CL-0013 and 11 of 108 for CL-0025. Of those, 55 write
   a trailing slash and 6, all in one file, a doubled slash. See the amendment to
   [ADR-024](docs/adr/024-finding-identity-is-not-prose.md) (#1021).
+- **A shared mount is identified by its source and target.** The SARIF
+  fingerprint of a CL-0017 finding was derived from the whole short-syntax
+  entry as written, so adding `ro` beside `shared` re-keyed the alert. A
+  long-syntax entry was identified by its source alone, so one source mounted
+  shared at two targets was one alert. Both syntaxes now use the cleaned source
+  and target, as the other mount rules do. **This re-keys every CL-0017 alert
+  once:** on upgrade, GitHub closes them and opens the same findings as new, so
+  dismissals on them are lost. The 11,111-file test corpus has 7. No finding
+  fires differently, and messages and the JSON and text output are unchanged
+  (#1021).
 - **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:81e3b0be…`; its diff since the previous release lists each package that moved.
 
 ### Fixed
