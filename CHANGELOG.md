@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   were checked (about 30% of it), 18 flagged binds in 13 files write a
   trailing slash and none uses the other spellings. See the amendment to
   [ADR-024](docs/adr/024-finding-identity-is-not-prose.md) (#1021).
-- **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:dc94dbd0…`; its diff since the previous release lists each package that moved.
+- **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:81e3b0be…`; its diff since the previous release lists each package that moved.
 
 ### Fixed
 
