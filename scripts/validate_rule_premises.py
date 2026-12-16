@@ -2044,8 +2044,10 @@ def _short_mode_cases() -> list[tuple[str, str]]:
         ("rw,z,ro", "REFUSED"),
         ("ro,rw,ro", "REFUSED"),
         ("z,ro", "REFUSED"),
+        ("ro,z", "REFUSED"),
         (" ro", "WROTE"),
         ("ro ", "WROTE"),
+        ("\tro", "WROTE"),
         ("z, ro", "WROTE"),
         ("RO", "WROTE"),
     ]
@@ -2078,7 +2080,7 @@ def _cl0025_short_mode_tokens() -> tuple[bool, str]:
             f"    command: [sh, -c, 'echo x > /m/probe 2>/dev/null "
             f"&& echo WROTE || echo REFUSED']\n"
             f"    volumes:\n"
-            f'      - "{host}:/m:{mode}"\n'
+            f"      - {json.dumps(f'{host}:/m:{mode}')}\n"
             for i, (mode, _) in enumerate(cases)
         )
         path = Path(tmp) / "compose.yml"
