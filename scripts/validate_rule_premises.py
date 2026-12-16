@@ -2061,6 +2061,10 @@ def _cl0025_short_mode_tokens() -> tuple[bool, str]:
 
     Each spelling binds one scratch host directory through ``docker compose
     run`` and attempts a write; nothing outside that directory is touched.
+    Every service sets ``network_mode: none``: ``compose run`` otherwise
+    creates the project's default network and ``--rm`` removes only the
+    container, so each run of this check left a ``<project>_default`` network
+    on the daemon.
     """
     cases = _short_mode_cases()
     seen: list[str] = []
@@ -2070,6 +2074,7 @@ def _cl0025_short_mode_tokens() -> tuple[bool, str]:
         services = "".join(
             f"  s{i}:\n"
             f"    image: {IMAGE}\n"
+            f"    network_mode: none\n"
             f"    command: [sh, -c, 'echo x > /m/probe 2>/dev/null "
             f"&& echo WROTE || echo REFUSED']\n"
             f"    volumes:\n"
