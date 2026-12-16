@@ -281,8 +281,9 @@ def iter_bind_mounts(
                 host_path, read_only, written_target = short
         elif isinstance(volume, dict):
             # Long syntax. Treat as a bind when type == "bind" OR when source
-            # is an absolute path — Compose infers bind from an absolute source
-            # even with type omitted.
+            # is an absolute path. Compose refuses an entry with no `type:`
+            # (checked on 5.5.0 and 5.7.1), so such a file does not start; it
+            # is graded as the bind it becomes once the type is written.
             source = volume.get("source")
             vtype = volume.get("type")
             if not isinstance(source, str):
