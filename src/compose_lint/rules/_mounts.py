@@ -356,6 +356,31 @@ def normalize_host_path(host_path: str) -> str:
     return normalized
 
 
+def evidence_host_path(host_path: str) -> str:
+    """The host path a finding is identified by: the source, cleaned lexically.
+
+    A finding's evidence is normalized (ADR-024 §1), so respelling a mount's
+    source never re-keys its alert. An absolute source is cleaned exactly as
+    the rules clean it to match, by :func:`normalize_host_path`: ``/etc/``,
+    ``//etc``, ``/./etc`` and ``/x/../etc`` are all the mount of ``/etc``.
+    Measured on Docker 29.9.3 / Compose 5.7.1, where ``inspect`` shows the
+    cleaned source for each.
+
+    A ``~`` source is cleaned only in the three forms measured there, which
+    reach the same directory: a trailing slash (``~/.ssh/``), an interior
+    ``/./`` and a ``..`` that folds back to a path below ``~``. Any other
+    spelling (``~/``, ``~/.``, ``~//.ssh``, a ``..`` that climbs out of the
+    home) is kept as written, because nothing records what Compose does with
+    it.
+    """
+    if not host_path.startswith("~"):
+        return normalize_host_path(host_path)
+    cleaned = posixpath.normpath(host_path)
+    if "//" in host_path or host_path.endswith("/.") or not cleaned.startswith("~/"):
+        return host_path
+    return cleaned
+
+
 def match_prefix(host_path: str, paths: tuple[str, ...]) -> str | None:
     """Return the entry in ``paths`` that ``host_path`` is at or under.
 
