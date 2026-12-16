@@ -166,10 +166,10 @@ spelling table assert both halves: a finding per entry, and one fingerprint.
 **Amendment (2026-12-16, issue #1021): a host bind's evidence is its cleaned
 source.**
 
-CL-0013 and CL-0025 matched a host source after cleaning it, then emitted it
-as written. `/etc`, `/etc/`, `//etc` and `/etc/.` are one directory and were
+CL-0001, CL-0013 and CL-0025 matched a host source after cleaning it, then
+emitted it as written. `/etc`, `/etc/`, `//etc` and `/etc/.` are one directory and were
 four alerts; adding a trailing slash closed an alert and opened the same
-finding as new. §1 was not applied to these two rules' evidence.
+finding as new. §1 was not applied to these three rules' evidence.
 
 1. Their evidence is now the source cleaned the way the rules clean it to
    match: doubled slashes collapsed, `.` and `..` segments folded, a trailing
@@ -182,14 +182,20 @@ finding as new. §1 was not applied to these two rules' evidence.
    what Compose makes of those was not measured.
 3. Messages and fix text still quote the source as the file writes it. Only
    the fingerprint changes.
-4. CL-0001 has the same gap for a respelled socket path and is not changed
-   here.
 
 `tests/test_host_bind_spellings.py` asserts that every source spelling of a
-bind keeps that bind's fingerprint. Demand was counted on the part of the
-corpus that was available (3,394 files, about 30%): 18 flagged binds across
-13 files write the source with a trailing slash; none writes a doubled slash,
-`/./` or `..`, or respells a `~` source. Under `compatibility.md` this is a
+bind keeps that bind's fingerprint. Measured on the 11,111-file corpus, the
+change re-keys 61 of 1,505 findings:
+
+| Rule | Findings | Re-keyed | Trailing slash | Doubled slash |
+|---|---|---|---|---|
+| CL-0001 | 896 | 1 | 1 | 0 |
+| CL-0013 | 501 | 49 | 43 | 6 |
+| CL-0025 | 108 | 11 | 11 | 0 |
+
+The six doubled slashes are in one file. No flagged source is written with
+`/./` or `..`, and none of the 35 flagged `~` sources is respelled. No two
+findings that were separate alerts become one. Under `compatibility.md` this is a
 change to how these rules derive identity, a MINOR announced under `Changed`.
 
 A target or port built from a variable depends on whether `.env` is present,
