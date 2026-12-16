@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from compose_lint._scalar import as_scalar_text
 from compose_lint.models import Finding, RuleMetadata, Severity
 from compose_lint.rules import BaseRule, register_rule
+from compose_lint.rules._mounts import (
+    _written_text,
+    evidence_host_path,
+    normalize_container_path,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -54,15 +58,27 @@ class SharedMountRule(BaseRule):
             if self._is_shared_short_syntax(volume) or self._is_shared_long_syntax(
                 volume
             ):
-                # Only for the message. Long syntax is a mapping, and `str()`
-                # on it serialized whatever it contained — exponential once
-                # YAML aliases share a subtree. Name the source instead, which
-                # is the part of the entry the finding is about.
-                text = as_scalar_text(volume)
-                if text is None:
-                    source = volume.get("source") if isinstance(volume, dict) else None
-                    text = as_scalar_text(source) or "<long-syntax mount>"
-                yield self._make_finding(service_name, lines, text, i)
+                source, target = self._source_and_target(volume)
+                yield self._make_finding(service_name, lines, source, target, i)
+
+    def _source_and_target(self, volume: Any) -> tuple[str, str | None]:
+        """The mount's identity: its source and target, each cleaned (ADR-024).
+
+        The mode is left out, so editing an unrelated option keeps the alert,
+        and short and long syntax give one mount one identity.
+        """
+        if isinstance(volume, str):
+            # From the right: a source can hold a colon (`${DIR:?unset}`).
+            source, target, _ = volume.rsplit(":", 2)
+        else:
+            # Only scalars are read. `str()` on the mapping serialized whatever
+            # it contained, exponential once YAML aliases share a subtree.
+            source = _written_text(volume.get("source"))
+            target = _written_text(volume.get("target"))
+        return (
+            evidence_host_path(source) or "<long-syntax mount>",
+            normalize_container_path(target) or None,
+        )
 
     def _is_shared_short_syntax(self, volume: Any) -> bool:
         """Check for :shared suffix in short-syntax volume strings."""
@@ -90,13 +106,19 @@ class SharedMountRule(BaseRule):
         )
 
     def _make_finding(
-        self, service_name: str, lines: dict[str, int], volume_str: str, index: int
+        self,
+        service_name: str,
+        lines: dict[str, int],
+        source: str,
+        target: str | None,
+        index: int,
     ) -> Finding:
         return Finding(
             rule_id="CL-0017",
             severity=Severity.LOW,
             service=service_name,
-            evidence=volume_str,
+            evidence=source,
+            target=target,
             message=(
                 "Service uses shared mount propagation. Mounts created inside "
                 "the container will appear on the host and vice versa."

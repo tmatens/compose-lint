@@ -155,7 +155,7 @@ class Finding:
     # does not set it.
     evidence: str | None = None
     # Where a mount lands in the container, for a rule whose evidence is the
-    # host side of a mount (CL-0001, CL-0013, CL-0016, CL-0025): the target
+    # host side of a mount (CL-0001, CL-0013, CL-0016, CL-0017, CL-0025): the target
     # Compose itself identifies a mount by, cleaned the way Compose cleans a
     # volume target. It completes the identity, because one host source can be
     # mounted at two targets and `evidence` alone made those one alert (#1208).
