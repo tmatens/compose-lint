@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from compose_lint.models import Severity
 from compose_lint.parser import load_compose, loads
 from compose_lint.rules.CL0025_writable_host_root import WritableHostRootMountRule
@@ -50,6 +52,22 @@ class TestWritableHostRootMountRule:
         """`:ro` moves the finding to CL-0013, it does not silence it."""
         for path in ("/etc", "/root", "/boot", "/var/lib/docker", "/proc"):
             assert self._inline(f'"{path}:/host:ro"') == [], path
+
+    @pytest.mark.parametrize("mode", ["ro,rw", "ro,z,rw", " ro", "ro ", "z, ro", "RO"])
+    def test_a_mode_compose_mounts_writable_is_this_rule(self, mode: str) -> None:
+        """Compose compares each comma-separated token exactly and lets the
+        last of `ro`/`rw` decide, so none of these is a read-only mount.
+        Reading any stripped `ro` token as read-only graded them CL-0013's, or
+        nothing at all for a member whose grant is write-only.
+        """
+        for path in ("/etc", "/usr/bin", "/lib/modules"):
+            findings = self._inline(f'"{path}:/host:{mode}"')
+            assert [f.severity for f in findings] == [Severity.CRITICAL], path
+
+    @pytest.mark.parametrize("mode", ["rw,ro", "rw,z,ro", "ro,rw,ro", "ro,z", "z,ro"])
+    def test_a_mode_compose_mounts_read_only_is_not_this_rule(self, mode: str) -> None:
+        for path in ("/etc", "/usr/bin", "/lib/modules"):
+            assert self._inline(f'"{path}:/host:{mode}"') == [], path
 
     def test_whole_root_is_cl0001_not_this_rule(self) -> None:
         """`/` holds the daemon socket, so CL-0001 owns it in both modes — it is

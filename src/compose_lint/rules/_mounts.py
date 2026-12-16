@@ -113,12 +113,34 @@ def _channel_target(channel: str, name: str, written: Any) -> str:
     return normalize_container_path(posixpath.join(_CHANNEL_DIRS[channel], name))
 
 
+def short_mode_is_read_only(mode: str | None) -> bool:
+    """Whether a short-syntax mode (``ro``, ``rw,z``, ...) mounts read-only.
+
+    Read the way Compose reads it: the mode is split on commas and each token
+    is compared exactly, so ``ro`` sets read-only, ``rw`` clears it, and the
+    last of the two decides. Nothing is trimmed or case-folded -- `` ro`` and
+    ``RO`` are unknown tokens, which Compose ignores, leaving the mount
+    writable. Measured on Docker 29.9.3 / Compose 5.8.1 and re-proven by the
+    ``_cl0025_short_mode_tokens`` premise check.
+
+    Taking any stripped ``ro`` token as read-only graded ``/usr/bin:/x:ro,rw``
+    as a read-only bind, which is no finding at all, while the container could
+    write to it.
+    """
+    read_only = False
+    for token in (mode or "").split(","):
+        if token == "ro":
+            read_only = True
+        elif token == "rw":
+            read_only = False
+    return read_only
+
+
 def _extract_short(volume: str) -> tuple[str, bool, str] | None:
     m = _SHORT_VOLUME_RE.match(volume)
     if not m:
         return None
-    mode = m.group("mode")
-    read_only = bool(mode) and "ro" in (part.strip() for part in mode.split(","))
+    read_only = short_mode_is_read_only(m.group("mode"))
     return m.group("host"), read_only, m.group("container")
 
 
@@ -252,9 +274,9 @@ def iter_bind_mounts(
                     continue
                 host_path, volume_read_only = named_binds[name]
                 written_target, _, mode = rest.partition(":")
-                read_only = volume_read_only or "ro" in (
-                    part.strip() for part in mode.split(",")
-                )
+                # The volume's own `o: ro` is a mount option no service-side
+                # mode lifts; the mode can only add read-only on top of it.
+                read_only = volume_read_only or short_mode_is_read_only(mode)
             else:
                 host_path, read_only, written_target = short
         elif isinstance(volume, dict):

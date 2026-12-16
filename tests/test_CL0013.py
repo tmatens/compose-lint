@@ -66,6 +66,25 @@ class TestSensitiveMountRule:
             assert findings[0].severity == Severity.HIGH
             assert "read-only" in findings[0].message
 
+    def test_the_mode_is_read_the_way_compose_reads_it(self) -> None:
+        """The last of `ro`/`rw` decides, and a token is compared exactly.
+
+        `rw,ro` is a read-only mount, so it is this rule's disclosure finding;
+        `ro,rw` and a padded ` ro` are writable mounts, which are CL-0025's.
+        """
+
+        def fires(mode: str) -> bool:
+            data, lines = loads(
+                "services:\n  a:\n    image: x\n    volumes:\n"
+                f'      - "/etc:/host-etc:{mode}"\n'
+            )
+            return bool(list(self.rule.check("a", data["services"]["a"], data, lines)))
+
+        for mode in ("ro", "rw,ro", "rw,z,ro", "ro,rw,ro", "z,ro"):
+            assert fires(mode), mode
+        for mode in ("rw", "ro,rw", "ro,z,rw", " ro", "ro ", "z, ro", "RO"):
+            assert not fires(mode), mode
+
     def test_readonly_whole_root_is_cl0001_not_this_rule(self) -> None:
         """A read-only whole-root mount exposes the daemon socket, so CL-0001
         owns it at CRITICAL. It used to fall here and be under-graded to HIGH."""

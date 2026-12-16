@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:dc94dbd0…`; its diff since the previous release lists each package that moved.
 
+### Fixed
+
+- **A short-syntax mount mode is read the way Compose reads it.** Compose
+  splits the mode on commas, compares each token exactly, and lets the last of
+  `ro` and `rw` decide. compose-lint took any `ro` token, with surrounding
+  spaces removed, as a read-only mount. So `/etc:/host:ro,rw` and a padded
+  `"/etc:/host: ro"`, both writable mounts, were reported by CL-0013 as
+  read-only disclosure instead of by CL-0025, and the same spellings on a path
+  whose read-only mount is exempt (`/usr/bin`, `/lib/modules`, the timezone
+  files) produced no finding. They are now graded as the writable mounts they
+  are; `rw,ro` stays read-only. A new premise check measures twelve mode
+  spellings against a live container. No file in the corpus sample uses one of
+  the affected spellings (#1021).
+
 ## [1.11.1] - 2026-12-12
 
 ### Changed

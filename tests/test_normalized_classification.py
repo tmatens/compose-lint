@@ -251,3 +251,31 @@ def test_reset_does_not_break_line_tracking_for_surviving_keys() -> None:
         "    privileged: true\n"
     )
     assert lines["services.web.privileged"] == 5
+
+
+def test_a_named_bind_volume_reads_the_mount_mode_like_compose() -> None:
+    """`vol:/x:ro,rw` is a writable mount of the volume's host path.
+
+    A bind-backed named volume takes its mode from the same short-syntax
+    parser as a host path, so the last of `ro`/`rw` decides here too. The
+    volume's own `o: ro` is a mount option and stays read-only whatever the
+    service writes.
+    """
+    from compose_lint.parser import loads
+    from compose_lint.rules._mounts import iter_bind_mounts
+
+    def read_only(opts: str, mode: str) -> bool:
+        data, lines = loads(
+            "services:\n  a:\n    image: x\n    volumes:\n"
+            f'      - "vol:/x:{mode}"\n'
+            "volumes:\n  vol:\n    driver: local\n    driver_opts:\n"
+            f"      type: none\n      device: /etc\n      o: {opts}\n"
+        )
+        (mount,) = iter_bind_mounts("a", data["services"]["a"], lines, data)
+        return mount.read_only
+
+    assert read_only("bind", "ro") is True
+    assert read_only("bind", "rw,ro") is True
+    assert read_only("bind", "ro,rw") is False
+    assert read_only("bind", " ro") is False
+    assert read_only('"bind,ro"', "ro,rw") is True
