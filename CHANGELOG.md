@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-17
+
 ### Changed
 
 - **A host path keeps its Code Scanning alert however it is spelled.** The
@@ -5664,7 +5666,8 @@ First public release.
   inputs through `env:` rather than direct `${{ }}` interpolation to prevent
   shell injection.
 
-[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/tmatens/compose-lint/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/tmatens/compose-lint/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/tmatens/compose-lint/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/tmatens/compose-lint/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/tmatens/compose-lint/compare/v1.10.0...v1.10.1
