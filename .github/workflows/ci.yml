@@ -50,6 +50,7 @@ jobs:
       demo: ${{ steps.filter.outputs.demo }}
       megalinter: ${{ steps.filter.outputs.megalinter }}
       eolwatch: ${{ steps.filter.outputs.eolwatch }}
+      imagesbom: ${{ steps.filter.outputs.imagesbom }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +75,7 @@ jobs:
               echo "demo=true"
               echo "megalinter=true"
               echo "eolwatch=true"
+              echo "imagesbom=true"
             } >> "$GITHUB_OUTPUT"
             echo "push event — running all job groups."
             exit 0
@@ -82,7 +84,7 @@ jobs:
           echo "Changed files:"
           echo "${changed}"
           match() { echo "${changed}" | grep -qE "$1"; }
-          code=false; docker=false; workflows=false; dockerfile=false; locks=false; demo=false; megalinter=false; eolwatch=false
+          code=false; docker=false; workflows=false; dockerfile=false; locks=false; demo=false; megalinter=false; eolwatch=false; imagesbom=false
           # Python sources, tests, helper scripts, the package manifest,
           # hash-pinned lockfiles, and the action contract all warrant the
           # full lint/type/test/coverage/security/smoke suite.
@@ -165,6 +167,13 @@ jobs:
           if match '^(Dockerfile$|docker/wolfi-runtime\.lock$|\.github/workflows/os-smoke\.yml$)'; then
             eolwatch=true
           fi
+          # The image's packages. release-actions-smoke checks the SBOM that
+          # lists them, and ran only on workflow changes: the refresh that
+          # added four packages it miscounted merged green, and the failure
+          # came on an unrelated PR after the release.
+          if match '^docker/wolfi-runtime\.lock$'; then
+            imagesbom=true
+          fi
           {
             echo "code=${code}"
             echo "docker=${docker}"
@@ -174,6 +183,7 @@ jobs:
             echo "demo=${demo}"
             echo "megalinter=${megalinter}"
             echo "eolwatch=${eolwatch}"
+            echo "imagesbom=${imagesbom}"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -674,7 +684,8 @@ jobs:
     needs: changes
     if: >-
       github.event_name == 'pull_request'
-      && needs.changes.outputs.workflows == 'true'
+      && (needs.changes.outputs.workflows == 'true'
+      || needs.changes.outputs.imagesbom == 'true')
       && !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-26.04
     timeout-minutes: 10
