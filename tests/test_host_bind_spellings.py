@@ -202,11 +202,6 @@ SOCKET_PATHS: dict[str, str] = {
     "systemd/private": "/run/systemd/private",
 }
 
-# The one marker with a ``/`` in it. CL-0001 looks for it in the source as
-# written, so a spelling that splits it is graded by CL-0013 instead: see
-# ``test_a_respelled_systemd_socket_is_still_a_control_socket``.
-_SPLIT_MARKER = "systemd/private"
-
 _USER_HOME = f"{_HOME_ROOT}/alice"
 
 
@@ -226,9 +221,8 @@ def _binds() -> tuple[Bind, ...]:
         if directory != "/":
             rows.append(Bind(directory, _SOCKET, _SOCKET))
     rows.append(Bind("/var", _SOCKET, _SOCKET))
-    for marker, path in SOCKET_PATHS.items():
-        if marker != _SPLIT_MARKER:
-            rows.append(Bind(path, _SOCKET, _SOCKET, is_file=True))
+    for path in SOCKET_PATHS.values():
+        rows.append(Bind(path, _SOCKET, _SOCKET, is_file=True))
 
     # --- CL-0025: matched by descent, so a child path is the member's ---------
     for member in ROOT_EQUIVALENT_PATHS:
@@ -484,6 +478,12 @@ def test_every_spelling_keeps_its_binds_fingerprint(
     assert _fingerprint(found) == _fingerprint(canonical)
 
 
+def test_a_path_that_climbs_out_of_a_socket_name_is_not_a_socket() -> None:
+    """The name is looked for in the path Docker mounts, not in what was typed."""
+    found = _findings(_short("/srv/docker.sock/../data", _TARGET, None))
+    assert found == ()
+
+
 def test_different_binds_keep_different_fingerprints() -> None:
     """Two host paths are two alerts, even where one pattern claims both.
 
@@ -532,29 +532,6 @@ def test_a_socket_below_the_home_is_cleaned_like_any_other_tilde_source(
         ("CL-0001", evidence),
         ("CL-0013", evidence),
     }
-
-
-def test_the_systemd_socket_is_a_control_socket() -> None:
-    (found,) = _findings(_short(SOCKET_PATHS[_SPLIT_MARKER], _TARGET, None))
-    assert (found.rule_id, found.severity) == _SOCKET
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "CL-0001 looks for 'systemd/private' in the source as written, so a "
-        "respelling that splits it is CL-0013 HIGH. Corpus demand: 0."
-    ),
-)
-@pytest.mark.parametrize(
-    "written",
-    ["/run/systemd//private", "/run/systemd/./private", "/run/systemd/x/../private"],
-)
-def test_a_respelled_systemd_socket_is_still_a_control_socket(written: str) -> None:
-    graded = [
-        (f.rule_id, f.severity) for f in _findings(_short(written, _TARGET, None))
-    ]
-    assert graded == [_SOCKET]
 
 
 # === The table against the rules and the measurements =============================
