@@ -775,9 +775,10 @@ jobs:
             | select(.referenceType == "purl") | .referenceLocator' "${SBOM}")"
           # The scanner writes several purls for one package, and only one
           # of them names the distribution with its version, so count
-          # packages (name@version), not purls.
-          apks="$({ grep '^pkg:apk/wolfi/' <<< "${purls}" || true; } | sed 's/?.*//' | sort -u | wc -l)"
-          named="$({ grep -E '^pkg:apk/wolfi/.*[?&]distro=wolfi-[0-9]+' <<< "${purls}" || true; } | sed 's/?.*//' | sort -u | wc -l)"
+          # packages (name@version), not purls. Ignore case: it spells an
+          # uppercase name (PQC-MLDSA) in lower case in the other two.
+          apks="$({ grep '^pkg:apk/wolfi/' <<< "${purls}" || true; } | sed 's/?.*//' | tr '[:upper:]' '[:lower:]' | sort -u | wc -l)"
+          named="$({ grep -E '^pkg:apk/wolfi/.*[?&]distro=wolfi-[0-9]+' <<< "${purls}" || true; } | sed 's/?.*//' | tr '[:upper:]' '[:lower:]' | sort -u | wc -l)"
           if [ "${apks}" -eq 0 ] || [ "${named}" -ne "${apks}" ]; then
             echo "::error::Image SBOM has ${apks} Wolfi packages, ${named} of them naming the distribution"
             exit 1
