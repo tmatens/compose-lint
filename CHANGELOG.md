@@ -19,11 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slash, or a `.` or `..` segment:** on upgrade, GitHub closes them and opens
   the same findings as new, so dismissals on them are lost. An alert for a
   source already written clean keeps its identity. No finding fires
-  differently, and messages and the JSON
-  and text output are unchanged. In the 11,111-file
-  test corpus this re-keys 61 of 1,505 alerts for the three rules: 1 of 896 for
-  CL-0001, 49 of 501 for CL-0013 and 11 of 108 for CL-0025. Of those, 55 write
-  a trailing slash and 6, all in one file, a doubled slash. See the amendment to
+  differently, and messages and the JSON and text output are unchanged. In the
+  11,111-file test corpus this re-keys 61 of 1,505 alerts for the three rules:
+  1 of 896 for CL-0001, 49 of 501 for CL-0013 and 11 of 108 for CL-0025. Of
+  those, 55 write a trailing slash and 6, all in one file, a doubled slash. See
+  the amendment to
   [ADR-024](docs/adr/024-finding-identity-is-not-prose.md) (#1021).
 - **A shared mount is identified by its source and target.** The SARIF
   fingerprint of a CL-0017 finding was derived from the whole short-syntax
@@ -60,10 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `type: none` and a `device:` path): `data:/x:ro,rw` is now a writable mount
   of that host path. The volume's own `o:` options are read as before. A new
   premise check mounts fourteen mode spellings through Compose and attempts a
-  write. These spellings are rare: of 3,394 files from the test corpus that
-  were checked (about 30% of it), none writes `ro` and `rw` together, pads a
-  mode with a space, or writes one in upper case, so no finding on those
-  files changes (#1021).
+  write. These spellings are rare: no file in the 11,111-file test corpus
+  writes `ro` and `rw` together, pads a mode with a space, or writes one in
+  upper case, so no finding there changes (#1021).
 
 ## [1.11.1] - 2026-12-12
 
