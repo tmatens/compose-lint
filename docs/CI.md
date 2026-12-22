@@ -310,6 +310,13 @@ workflows only when one changes, and an advisory against a pinned action
 nobody touched arrives with time, not with a diff. The audit is online-only;
 the step fails if zizmor reports it ran offline, rather than list no actions.
 
+The image table has one row per source package and fix, not one per scanner
+result. Scout reports a CVE once for each installed package it affects and
+lists one package under several identifiers, so a single CVE in a package
+with two subpackages is nine results. A row names the source package, the
+version to move from and to, every CVE that move clears, and the installed
+packages built from it. The count in the issue title is distinct CVEs.
+
 **Image findings with no fix get a decision, once.** The image scan above is
 `only-fixed`, so a CVE with no fix used to reach nobody: it became a
 code-scanning alert and nothing else. A second Scout scan, without that

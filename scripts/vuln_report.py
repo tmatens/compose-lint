@@ -41,6 +41,7 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, unquote
 
 MARKER = "<!-- vuln-report:managed -->"
 
@@ -103,13 +104,31 @@ def _severity_band(score: str) -> str:
     return "none"
 
 
-_PURL = re.compile(r"Package\s*:\s*pkg:[^/\s]+/(?:[^/\s@]+/)*([^/\s@?]+)")
+_PURL = re.compile(
+    r"Package\s*:\s*pkg:[^/\s]+/(?:[^/\s@]+/)*([^/\s@?]+)(?:@([^?\s]+))?(?:\?(\S+))?"
+)
+_FIXED = re.compile(r"Fixed version\s*:[ \t]*(\S[^\n]*?)[ \t]*$", re.MULTILINE)
+_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 
-def _package_label(message: str) -> str:
-    """Package name from the ``Package :pkg:...`` line of a Scout result."""
+def _package_fields(message: str) -> dict[str, str]:
+    """Name, installed version and source package of a Scout result.
+
+    Read from the ``Package :pkg:...`` line. ``source`` is the package the
+    installed one is built from, which Scout gives as an ``upstream`` or
+    ``origin`` qualifier on some results and not on others; it is empty when
+    this result does not say.
+    """
     match = _PURL.search(message)
-    return match.group(1) if match else "—"
+    if not match:
+        return {"package": "—", "installed": "—", "source": ""}
+    qualifiers = parse_qs(match.group(3) or "")
+    source = (qualifiers.get("upstream") or qualifiers.get("origin") or [""])[0]
+    return {
+        "package": match.group(1),
+        "installed": unquote(match.group(2) or "") or "—",
+        "source": source,
+    }
 
 
 def parse_scout_sarif(path: Path) -> list[dict[str, str]]:
@@ -132,25 +151,77 @@ def parse_scout_sarif(path: Path) -> list[dict[str, str]]:
             rule_id = result.get("ruleId") or "?"
             rule = rules.get(rule_id, {})
             props = rule.get("properties") or {}
-            detail = (
-                (rule.get("shortDescription") or {}).get("text")
-                or (result.get("message") or {}).get("text")
-                or ""
-            )
+            message = str((result.get("message") or {}).get("text") or "")
+            fixed = _FIXED.search(message)
             rows.append(
                 {
                     "id": str(rule_id),
                     "severity": _severity_band(props.get("security-severity", "")),
-                    "detail": " ".join(str(detail).split())[:160] or "—",
-                    "package": _package_label(
-                        str((result.get("message") or {}).get("text") or "")
-                    ),
+                    "fixed_in": fixed.group(1) if fixed else "—",
+                    **_package_fields(message),
                 }
             )
 
-    order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-    rows.sort(key=lambda r: (order.get(r["severity"], 9), r["id"]))
+    rows.sort(key=lambda r: (_SEVERITY_ORDER.get(r["severity"], 9), r["id"]))
     return rows
+
+
+def group_image_fixable(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Fold the fixable scan's results into one row per source package and fix.
+
+    Scout reports a CVE once for each installed package it affects, and lists
+    one package under several identifiers, so a CVE in a package with two
+    subpackages is nine results. The fix is one action: take the source
+    package's fixed build. A row therefore names the source package, the
+    version to move from and to, every CVE that move clears and the installed
+    packages it covers, at the highest severity among those CVEs.
+
+    A package no result gives a source for is its own source. A result with
+    no readable package line stays a row of its own, by CVE.
+    """
+    sources = {r["package"]: r["source"] for r in rows if r["source"]}
+    grouped: dict[tuple[str, ...], dict[str, Any]] = {}
+    for row in rows:
+        name = row["package"]
+        source = sources.get(name, name)
+        key = (source, row["installed"], row["fixed_in"])
+        if name == "—":
+            key += (row["id"],)
+        group = grouped.setdefault(
+            key,
+            {
+                "package": source,
+                "installed": row["installed"],
+                "fixed_in": row["fixed_in"],
+                "severity": row["severity"],
+                "ids": set(),
+                "affects": set(),
+            },
+        )
+        group["ids"].add(row["id"])
+        group["affects"].add(name)
+        if _SEVERITY_ORDER.get(row["severity"], 9) < _SEVERITY_ORDER.get(
+            group["severity"], 9
+        ):
+            group["severity"] = row["severity"]
+
+    out = [
+        {
+            **group,
+            "ids": ", ".join(f"`{i}`" for i in sorted(group["ids"])),
+            "affects": ", ".join(f"`{a}`" for a in sorted(group["affects"])),
+        }
+        for group in grouped.values()
+    ]
+    out.sort(
+        key=lambda r: (_SEVERITY_ORDER.get(r["severity"], 9), r["package"], r["ids"])
+    )
+    return out
+
+
+def _image_cve_count(rows: list[dict[str, str]]) -> int:
+    """Distinct CVEs in the fixable scan, however many results report each."""
+    return len({r["id"] for r in rows})
 
 
 def parse_open_findings(path: Path) -> list[dict[str, str]]:
@@ -370,7 +441,7 @@ def build_body(
     image scan was compared, else ``None`` and that section is omitted.
     """
     act_fixable, act_unfixable = actions if actions else ([], [])
-    total = len(py_fixable) + len(img_fixable) + len(act_fixable)
+    total = len(py_fixable) + _image_cve_count(img_fixable) + len(act_fixable)
     noun = "vulnerability" if total == 1 else "vulnerabilities"
     tail = (
         " — every advisory below has a fix available, at any severity."
@@ -425,13 +496,25 @@ def build_body(
     if img_fixable:
         parts.append(
             _table(
-                ["CVE", "Severity", "Detail"],
-                [[f"`{r['id']}`", r["severity"], r["detail"]] for r in img_fixable],
+                ["Package", "Installed", "Fixed in", "Severity", "CVEs", "Affects"],
+                [
+                    [
+                        f"`{r['package']}`",
+                        r["installed"],
+                        r["fixed_in"],
+                        r["severity"],
+                        r["ids"],
+                        r["affects"],
+                    ]
+                    for r in group_image_fixable(img_fixable)
+                ],
             )
         )
         parts.append("")
         parts.append(
-            "An image CVE is usually cleared when the daily refresh of "
+            "One row per source package and fix: Severity is the highest among "
+            "the row's CVEs, and Affects lists the installed packages built "
+            "from it. An image CVE is usually cleared when the daily refresh of "
             "`docker/wolfi-runtime.lock` takes the fixed Wolfi package and "
             "the next release ships it."
         )
@@ -665,10 +748,11 @@ def main() -> int:
     args.out.write_text(body, encoding="utf-8")
 
     act_fixable = actions[0] if actions else []
-    total = len(py_fixable) + len(img_fixable) + len(act_fixable)
+    img_count = _image_cve_count(img_fixable)
+    total = len(py_fixable) + img_count + len(act_fixable)
     undecided = _undecided_count(image_open[2]) if image_open else 0
     print(
-        f"fixable: python={len(py_fixable)} image={len(img_fixable)} "
+        f"fixable: python={len(py_fixable)} image={img_count} "
         f"actions={len(act_fixable)} "
         f"total={total}; unfixable (informational): {len(py_unfixable)}; "
         f"image_undecided={undecided}"
