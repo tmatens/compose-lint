@@ -102,10 +102,10 @@ It counts services in the five tiers that feed prevalence figures
 is reported beside it as a second number: an override or variant file is real
 deployment intent, and it is also half the corpus, so it is shown and not
 folded in. Files in the synthetic and lab tiers are test fixtures and
-deliberately vulnerable environments, and never count. A count is reported
-with the number of distinct repositories and the largest single repository's
-share, because one catalogue repeating a convention across a hundred files
-is one author's choice. `scripts/corpus/demand.py` produces all of these for
+deliberately vulnerable environments, and never count. Each of the two
+figures is reported with its own number of distinct repositories and its
+largest single repository's share, because one catalogue repeating a
+convention across a hundred files is one author's choice. `scripts/corpus/demand.py` produces all of these for
 a named form, so two counts of the same form agree. Overshadowing is read
 from a corpus run made with the compose-lint version under discussion; the
 script prints which version made the run it read.

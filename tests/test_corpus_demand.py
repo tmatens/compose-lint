@@ -46,8 +46,63 @@ def test_fixture_and_lab_repositories_are_not_in_the_concentration_figure() -> N
         h4=("synthetic", "o/fixtures"),
     )
     result = demand.count(demand.FORMS["network-mode-bridge"], files, index, {})
-    assert result["repositories"] == 2
-    assert result["largest_repository_share"] == 2 / 3
+    assert result["of_demand"]["repositories"] == 2
+    assert result["of_demand"]["largest_repository_share"] == 2 / 3
+
+
+def test_concentration_is_reported_for_demand_and_overlay_separately() -> None:
+    files = {f"h{n}": BRIDGE for n in range(1, 6)}
+    index = _index(
+        h1=("longtail", "o/one"),
+        h2=("popular", "o/two"),
+        h3=("overlay", "o/big"),
+        h4=("overlay", "o/big"),
+        h5=("overlay", "o/big"),
+    )
+    findings = {"h1": {"a": {"CL-0002"}}, "h3": {"a": {"CL-0005"}}}
+    result = demand.count(demand.FORMS["network-mode-bridge"], files, index, findings)
+    assert result["of_demand"] == {
+        "repositories": 2,
+        "largest_repository_share": 0.5,
+        "carried_rules": {"CL-0002": 1},
+    }
+    assert result["of_overlay"] == {
+        "repositories": 1,
+        "largest_repository_share": 1.0,
+        "carried_rules": {"CL-0005": 1},
+    }
+
+
+def test_a_file_in_an_unknown_tier_or_missing_from_the_index_is_reported() -> None:
+    files = {"h1": BRIDGE, "h2": BRIDGE, "h3": BRIDGE}
+    index = _index(h1=("popular", "o/one"), h2=("unknown", "o/two"))
+    result = demand.count(demand.FORMS["network-mode-bridge"], files, index, {})
+    assert result["demand"] == 1
+    assert result["other_tiers"] == 2
+    assert result["services_by_tier"]["unknown"] == 2
+    assert result["of_demand"]["repositories"] == 1
+
+
+def test_a_form_that_raises_on_one_file_does_not_end_the_count() -> None:
+    def brittle(service: dict[str, Any], _doc: dict[str, Any]) -> bool:
+        return "x" in service["image"]
+
+    files = {
+        "h1": "services:\n  a:\n    image: 5\n",
+        "h2": "services:\n  a:\n    image: x\n",
+    }
+    index = _index(h1=("popular", "o/one"), h2=("popular", "o/two"))
+    result = demand.count(brittle, files, index, {})
+    assert result["demand"] == 1
+    assert result["form_errors"] == 1
+
+
+def test_tier_sets_agree_with_the_corpus_runner() -> None:
+    text = (SCRIPT.parent / "run.py").read_text()
+    for tier in (demand.OVERLAY_TIER, *demand.NEVER_COUNTED):
+        assert (
+            f'"{tier}"' in text.split("EXCLUDED_FROM_PREVALENCE = ")[1].split("\n")[0]
+        )
 
 
 def test_carried_rules_are_read_per_service_not_per_file() -> None:
@@ -58,7 +113,7 @@ def test_carried_rules_are_read_per_service_not_per_file() -> None:
         _index(h1=("longtail", "o/one")),
         findings,
     )
-    assert result["carried_rules"] == {"CL-0002": 1}
+    assert result["of_demand"]["carried_rules"] == {"CL-0002": 1}
 
 
 def test_unparsable_file_is_counted_not_fatal() -> None:
@@ -100,24 +155,49 @@ def test_dbus_bind_matches_socket_and_directory_but_not_a_sibling() -> None:
     assert not _one("dbus-bind", {"volumes": ["/run/dbus-proxy:/x"]})
 
 
-def test_host_binding_needs_a_published_port_on_a_network_that_sets_it() -> None:
-    opt = {"driver_opts": {"com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"}}
+def test_host_binding_needs_a_bare_port_on_a_network_that_binds_loopback() -> None:
+    key = "com.docker.network.bridge.host_binding_ipv4"
+    opt = {"driver_opts": {key: "127.0.0.1"}}
+    lan = {"driver_opts": {key: "192.168.1.10"}}
+    form = "host-binding-loopback"
+    assert _one(form, {"ports": ["80:80"]}, {"networks": {"default": opt}})
+    assert _one(form, {"ports": [80]}, {"networks": {"default": opt}})
+    assert _one(form, {"ports": [{"target": 80}]}, {"networks": {"default": opt}})
     assert _one(
-        "host-binding-loopback", {"ports": ["80:80"]}, {"networks": {"default": opt}}
-    )
-    assert _one(
-        "host-binding-loopback",
+        form,
         {"ports": ["80:80"], "networks": ["lo"]},
         {"networks": {"lo": opt, "plain": {}}},
     )
     assert not _one(
-        "host-binding-loopback",
+        form,
         {"ports": ["80:80"], "networks": ["plain"]},
         {"networks": {"lo": opt, "plain": {}}},
     )
+    assert not _one(form, {"image": "x"}, {"networks": {"default": opt}})
+    assert not _one(form, {"ports": ["80:80"]}, {"networks": {"default": lan}})
+    assert not _one(form, {"ports": ["0.0.0.0:80:80"]}, {"networks": {"default": opt}})
     assert not _one(
-        "host-binding-loopback", {"image": "x"}, {"networks": {"default": opt}}
+        form,
+        {"ports": [{"target": 80, "host_ip": "0.0.0.0"}]},
+        {"networks": {"default": opt}},
     )
+
+
+def test_host_binding_reads_odd_values_without_raising() -> None:
+    form = "host-binding-loopback"
+    assert not _one(
+        form, {"ports": ["80"]}, {"networks": {"default": {"driver_opts": 5}}}
+    )
+    assert not _one(form, {"ports": ["80"], "networks": 5}, {"networks": {}})
+    assert not _one(form, {"ports": ["80"]}, {"networks": 5})
+    assert not _one(form, {"ports": [None, ["x"]]}, {"networks": {}})
+
+
+def test_a_tls_certdir_passed_through_from_the_host_is_not_counted() -> None:
+    assert _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
+    assert _one("docker-api-tcp", {"environment": ["DOCKER_TLS_CERTDIR="]})
+    assert not _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": None}})
+    assert not _one("docker-api-tcp", {"environment": ["DOCKER_TLS_CERTDIR"]})
 
 
 def test_build_forms() -> None:

@@ -56,7 +56,7 @@ Commit the regenerated `docs/assets/*.svg` alongside the report when the pinned 
 
 ## Demand for a form no rule grades yet
 
-`demand.py` counts a named form the way `docs/ASSURANCE.md` ("Triage for a newly found gap") defines demand: services in the five prevalence tiers, the overlay tier beside it, synthetic and lab never counted, distinct repositories and the largest repository's share, and which rule findings those services already carry in a run. It prints counts, tier names and rule ids only.
+`demand.py` counts a named form the way `docs/ASSURANCE.md` ("Triage for a newly found gap") defines demand: services in the five prevalence tiers, the overlay tier beside it, synthetic and lab never counted, and, for each of those two figures on its own, distinct repositories, the largest repository's share and which rule findings the services already carry in a run. A file in a tier the script does not know, or missing from the index, is listed so a hole in the index shows; a file a form cannot read is counted and does not end the run. It prints counts, tier names and rule ids only.
 
 ```bash
 python scripts/corpus/demand.py --list
