@@ -1026,9 +1026,9 @@ jobs:
           fi
       # The changelog is written before the release is scanned, so it cannot
       # say which image CVEs the release cleared. docker-scout scanned this
-      # image and the previous release's; the script lists what only the
-      # previous one is reported for, and writes nothing when that is
-      # nothing. The section goes in the release body only: CHANGELOG.md is
+      # image and the previous release's; the script takes the CVEs only the
+      # previous one is reported for, keeps those the package lock at this
+      # tag shows as fixed, and writes nothing when that is nothing. The section goes in the release body only: CHANGELOG.md is
       # a committed file and a scanner's result is not part of it.
       #
       # Both steps are `continue-on-error`, and the section is appended only
@@ -1039,7 +1039,7 @@ jobs:
         with:
           name: scout-compare
           path: scout-compare/
-      - name: Add the image vulnerabilities no longer reported
+      - name: Add the image vulnerabilities this release fixes
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -1055,6 +1055,7 @@ jobs:
           python3 scripts/release_vuln_notes.py \
             --previous-sarif scout-compare/scout-compare-previous.sarif \
             --current-sarif scout-compare/scout-compare-current.sarif \
+            --lock docker/wolfi-runtime.lock \
             --previous-version "${previous}" \
             --out image-section.md
           if [ -s image-section.md ]; then

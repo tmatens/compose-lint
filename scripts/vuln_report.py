@@ -105,29 +105,31 @@ def _severity_band(score: str) -> str:
 
 
 _PURL = re.compile(
-    r"Package\s*:\s*pkg:[^/\s]+/(?:[^/\s@]+/)*([^/\s@?]+)(?:@([^?\s]+))?(?:\?(\S+))?"
+    r"Package\s*:\s*pkg:([^/\s]+)/(?:[^/\s@]+/)*([^/\s@?]+)(?:@([^?\s]+))?(?:\?(\S+))?"
 )
 _FIXED = re.compile(r"Fixed version\s*:[ \t]*(\S[^\n]*?)[ \t]*$", re.MULTILINE)
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 
 def _package_fields(message: str) -> dict[str, str]:
-    """Name, installed version and source package of a Scout result.
+    """Name, installed version, source package and type of a Scout result.
 
     Read from the ``Package :pkg:...`` line. ``source`` is the package the
     installed one is built from, which Scout gives as an ``upstream`` or
     ``origin`` qualifier on some results and not on others; it is empty when
-    this result does not say.
+    this result does not say. ``type`` is the package URL's type, ``apk`` for
+    a package of the image's distribution.
     """
     match = _PURL.search(message)
     if not match:
-        return {"package": "—", "installed": "—", "source": ""}
-    qualifiers = parse_qs(match.group(3) or "")
+        return {"package": "—", "installed": "—", "source": "", "type": ""}
+    qualifiers = parse_qs(match.group(4) or "")
     source = (qualifiers.get("upstream") or qualifiers.get("origin") or [""])[0]
     return {
-        "package": match.group(1),
-        "installed": unquote(match.group(2) or "") or "—",
+        "package": match.group(2),
+        "installed": unquote(match.group(3) or "") or "—",
         "source": source,
+        "type": match.group(1),
     }
 
 
