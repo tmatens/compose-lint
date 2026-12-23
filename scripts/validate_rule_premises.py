@@ -219,6 +219,60 @@ def _cl0005() -> tuple[bool, str]:
     return ('"HostIp":""' in out), f"port bindings: {out}"
 
 
+def _cl0005_host_binding() -> tuple[bool, str]:
+    """A network's host_binding_ipv4 is where an address-less port binds.
+
+    CL-0005 does not flag a port with no host address when every network the
+    service attaches to sets ``com.docker.network.bridge.host_binding_ipv4``
+    to a loopback address (#1505). That is sound only if the daemon binds such
+    a port to loopback and nowhere else, so this publishes the same bare port
+    on two user-defined bridges: one that sets the option to ``127.0.0.1``,
+    and a control that sets nothing, which must still bind ``0.0.0.0``.
+
+    The containers have to be running: ``HostConfig.PortBindings`` records the
+    request, an empty host address on both, and only a started container has
+    the address the daemon resolved it to. ``docker port`` prints that.
+    """
+    tag = uuid.uuid4().hex[:8]
+    option = "com.docker.network.bridge.host_binding_ipv4=127.0.0.1"
+    cases = {
+        "loopback": (f"clprobe-bind-{tag}-lo", ["-o", option]),
+        "control": (f"clprobe-bind-{tag}-any", []),
+    }
+    bound: dict[str, list[str]] = {}
+    try:
+        for label, (name, opts) in cases.items():
+            subprocess.run(
+                ["docker", "network", "create", *opts, name],
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=True,
+            )
+            subprocess.run(
+                ["docker", "run", "-d", "--name", name, "--network", name]
+                + ["-p", "80", IMAGE, "sleep", "300"],
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=True,
+            )
+            out = subprocess.run(
+                ["docker", "port", name, "80/tcp"],
+                capture_output=True,
+                text=True,
+                timeout=90,
+            ).stdout
+            # `127.0.0.1:32768` or `[::]:32768`: drop the host port.
+            bound[label] = sorted(line.rpartition(":")[0] for line in out.split())
+    finally:
+        for name, _ in cases.values():
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            subprocess.run(["docker", "network", "rm", name], capture_output=True)
+    ok = bound["loopback"] == ["127.0.0.1"] and "0.0.0.0" in bound["control"]
+    return ok, f"with the option: {bound['loopback']} control: {bound['control']}"
+
+
 def _cl0006() -> tuple[bool, str]:
     """A container keeps ~14 default capabilities unless they are dropped."""
     _, base = _run([], ["grep", "CapEff", "/proc/self/status"])
@@ -2286,6 +2340,11 @@ CHECKS: list[tuple[str, str, Callable[[], tuple[bool | None, str]]]] = [
     ("CL-0002", "privileged grants full caps", _cl0002),
     ("CL-0003", "no-new-privileges off by default", _cl0003),
     ("CL-0005", "bare published port binds all interfaces", _cl0005),
+    (
+        "CL-0005",
+        "premise: a network's host_binding_ipv4 moves a bare port to loopback",
+        _cl0005_host_binding,
+    ),
     ("CL-0006", "default caps present unless dropped", _cl0006),
     ("CL-0007", "rootfs writable by default", _cl0007),
     ("CL-0008", "host network exposes host interfaces", _cl0008),
