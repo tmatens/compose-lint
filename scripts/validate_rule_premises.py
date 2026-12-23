@@ -1145,6 +1145,160 @@ def _cl0001_nonroot_socket() -> tuple[bool | None, str]:
     )
 
 
+_BUS_SOCKET = "/run/dbus/system_bus_socket"
+
+# A D-Bus client in the standard library, so the check needs no third image:
+# EXTERNAL auth, ``Hello``, then two read-only calls. It asks the bus which
+# uid it attributes to this connection, and asks the service manager for its
+# ``Version`` property. Neither call changes anything on the host.
+_DBUS_PROBE = r"""
+import os
+import socket
+import struct
+
+BUS = "org.freedesktop.DBus"
+SD = "org.freedesktop.systemd1"
+
+
+def pad(b, n):
+    return b + b"\0" * (-len(b) % n)
+
+
+def s(v):
+    e = v.encode()
+    return struct.pack("<I", len(e)) + e + b"\0"
+
+
+def call(sock, serial, dest, path, iface, member, sig="", body=b""):
+    fields = b""
+    named = ((1, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest))
+    for code, t, val in named:
+        fields = pad(fields, 8) + bytes([code, 1]) + t.encode() + b"\0" + s(val)
+    if sig:
+        fields = pad(fields, 8) + bytes([8, 1]) + b"g\0"
+        fields += bytes([len(sig)]) + sig.encode() + b"\0"
+    head = struct.pack("<cBBBIII", b"l", 1, 0, 1, len(body), serial, len(fields))
+    sock.sendall(pad(head + fields, 8) + body)
+
+
+def recv(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise EOFError("bus closed the connection")
+        buf += chunk
+    return buf
+
+
+def reply(sock, serial):
+    while True:
+        _, mtype, _, _, blen, _, flen = struct.unpack("<cBBBIII", recv(sock, 16))
+        fields = recv(sock, flen + (-flen % 8))
+        body = recv(sock, blen)
+        pos, answers, err = 0, None, ""
+        while pos < flen:
+            pos += -pos % 8
+            code, slen = fields[pos], fields[pos + 1]
+            t = fields[pos + 2 : pos + 2 + slen].decode()
+            pos += 3 + slen
+            if t == "g":
+                pos += fields[pos] + 2
+                continue
+            pos += -pos % 4
+            (v,) = struct.unpack_from("<I", fields, pos)
+            pos += 4
+            if t == "u":
+                if code == 5:
+                    answers = v
+            else:
+                if code == 4:
+                    err = fields[pos : pos + v].decode()
+                pos += v + 1
+        if answers == serial and mtype in (2, 3):
+            return mtype == 2, err, body
+
+
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.settimeout(20)
+try:
+    sock.connect("/run/dbus/system_bus_socket")
+    uid = str(os.getuid()).encode().hex().encode()
+    sock.sendall(b"\0AUTH EXTERNAL " + uid + b"\r\n")
+    if not sock.recv(256).startswith(b"OK"):
+        raise PermissionError("bus refused EXTERNAL auth")
+    sock.sendall(b"BEGIN\r\n")
+    call(sock, 1, BUS, "/org/freedesktop/DBus", BUS, "Hello")
+    _, _, body = reply(sock, 1)
+    me = body[4 : 4 + struct.unpack_from("<I", body)[0]].decode()
+    whose = "GetConnectionUnixUser"
+    call(sock, 2, BUS, "/org/freedesktop/DBus", BUS, whose, "s", s(me))
+    ok, err, body = reply(sock, 2)
+    print("UID", struct.unpack_from("<I", body)[0] if ok else err)
+    args = pad(s(SD + ".Manager"), 4) + s("Version")
+    props = "org.freedesktop.DBus.Properties"
+    call(sock, 3, SD, "/org/freedesktop/systemd1", props, "Get", "ss", args)
+    ok, err, body = reply(sock, 3)
+    if ok:
+        (n,) = struct.unpack_from("<I", body, 4)
+        print("MANAGER systemd", body[8 : 8 + n].decode())
+    else:
+        print("MANAGER", err)
+except (OSError, EOFError) as exc:
+    print("CONNECT", type(exc).__name__)
+"""
+
+
+def _cl0001_dbus_bus() -> tuple[bool | None, str]:
+    """A bound system bus socket reaches the host's service manager (#1509).
+
+    A container that bind-mounts the host's D-Bus system bus socket talks to
+    the host's bus, and through it to the host's systemd. Two things are
+    asserted, both with read-only calls so the check leaves no host state:
+
+    * from a default container (root, default capabilities, default LSM
+      profile) with the socket bound **read-only**, the bus attributes the
+      connection to uid 0 and the host's ``org.freedesktop.systemd1`` answers
+      a property read. ``:ro`` narrows nothing, for the reason it narrows
+      nothing on the Docker socket: connecting is not a write to the mount;
+    * from the same container run as uid 65534, the bus attributes the
+      connection to uid 65534.
+
+    What this does **not** assert is the last step: that systemd accepts a
+    state-changing call (``StartTransientUnit``) from a bus uid of 0 and
+    refuses it from any other. That was observed separately and is recorded in
+    #1509; asserting it here would run a command as root on whatever host runs
+    this script, a contributor's laptop included. The check pins the two facts
+    that step rests on, the reach and the identity.
+
+    ``--mount`` rather than ``-v``: ``-v`` creates a missing source as a
+    directory on the host, and ``--mount`` refuses instead. Not measurable
+    where the daemon's host has no system bus socket at the standard path, or
+    a bus with no systemd on it.
+    """
+    mount = [
+        "--mount",
+        f"type=bind,source={_BUS_SOCKET},target={_BUS_SOCKET},readonly",
+    ]
+    cmd = ["python", "-c", _DBUS_PROBE]
+    rc, err = _run_err(mount, ["true"], image=PY_IMAGE)
+    if rc == 125 and "bind source path does not exist" in err:
+        return None, f"no {_BUS_SOCKET} on the daemon's host"
+    _, root = _run(mount, cmd, image=PY_IMAGE)
+    _, nonroot = _run([*mount, "--user", "65534:65534"], cmd, image=PY_IMAGE)
+    as_root = root.splitlines()
+    detail = f"root: {root!r}; uid 65534: {nonroot!r}"
+    if len(as_root) == 2 and as_root[1].startswith("MANAGER org.freedesktop.DBus."):
+        return None, f"the host's bus has no systemd behind it ({detail})"
+    ok = (
+        len(as_root) == 2
+        and as_root[0] == "UID 0"
+        and as_root[1].startswith("MANAGER systemd ")
+        and nonroot.splitlines()[:1] == ["UID 65534"]
+    )
+    return ok, detail
+
+
 # A registry no one can log in to (RFC 2606 reserves .invalid), so the fixture
 # login below can never be a real one, whatever a reader makes of its bytes.
 _FIXTURE_REGISTRY = "registry.example.invalid"
@@ -2458,6 +2612,11 @@ CHECKS: list[tuple[str, str, Callable[[], tuple[bool | None, str]]]] = [
         "CL-0001",
         "premise: a non-root uid reaches the socket only through its group",
         _cl0001_nonroot_socket,
+    ),
+    (
+        "CL-0001",
+        "premise: a bound system bus socket reaches the host's systemd as uid 0",
+        _cl0001_dbus_bus,
     ),
     (
         "CL-0031",
