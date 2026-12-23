@@ -45,6 +45,7 @@ import argparse
 import ipaddress
 import json
 import re
+import shlex
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -114,21 +115,63 @@ def build_args_credential(service: dict[str, Any], _doc: dict[str, Any]) -> bool
     return False
 
 
-def docker_api_tcp(service: dict[str, Any], _doc: dict[str, Any]) -> bool:
-    """Container port 2375 published, or dind with TLS switched off.
+def docker_api_port(service: dict[str, Any], _doc: dict[str, Any]) -> bool:
+    """Container port 2375 published, whatever is listening on it.
 
-    TLS is off when `DOCKER_TLS_CERTDIR` is set to the empty string. A key
-    with no value is passed through from the host's environment, so the image
-    default applies unless the host sets it, and it is not counted.
+    The file does not say what listens: in the December 2026 sample a third
+    of these were socket proxies. Counted apart from `dind-tls-off` because
+    the two were decided apart (#1504).
     """
     for port in _ports(service):
         target = port.get("target") if isinstance(port, dict) else port
         if _API_PORT.search(str(target)):
             return True
-    return any(
+    return False
+
+
+def _argv(service: dict[str, Any]) -> list[str]:
+    """The tokens of `command:` and `entrypoint:`, split as a shell would."""
+    tokens: list[str] = []
+    for key in ("command", "entrypoint"):
+        value = service.get(key)
+        for part in [value] if isinstance(value, str) else value or []:
+            try:
+                tokens += shlex.split(str(part))
+            except ValueError:
+                tokens += str(part).split()
+    return tokens
+
+
+def dind_tls_off(service: dict[str, Any], _doc: dict[str, Any]) -> bool:
+    """A Docker daemon in a container, listening on TCP with TLS switched off.
+
+    Two spellings. `DOCKER_TLS_CERTDIR` set to the empty string, which makes
+    the official `docker` image start the daemon on `tcp://0.0.0.0:2375`
+    without TLS; a key with no value is passed through from the host's
+    environment, so the image default applies unless the host sets it, and it
+    is not counted. Or a command line that names `dockerd` and either passes
+    `--tls=false` or a `tcp://` listener without `--tlsverify`.
+
+    The command line must name `dockerd`. A match on any `tcp://` argument
+    counted 14 corpus services in December 2026 and none was a daemon: wait
+    helpers, task-queue workers and Docker clients take the same argument. So
+    flags handed bare to the official image's entrypoint (`command:
+    ["--tls=false"]`) are not counted here.
+    """
+    if any(
         key == "DOCKER_TLS_CERTDIR" and value == ""
         for key, value in _pairs(service.get("environment"))
+    ):
+        return True
+    argv = _argv(service)
+    if not any(token.rsplit("/", 1)[-1] == "dockerd" for token in argv):
+        return False
+    if "--tls=false" in argv:
+        return True
+    verified = any(
+        token == "--tlsverify" or token == "--tlsverify=true" for token in argv
     )
+    return not verified and any("tcp://" in token for token in argv)
 
 
 def _names_no_host_address(port: Any) -> bool:
@@ -189,7 +232,8 @@ FORMS: dict[str, Form] = {
     ),
     "dockerfile-inline": lambda s, _d: "dockerfile_inline" in _build(s),
     "dbus-bind": lambda s, _d: any(_DBUS.search(src) for src in _bind_sources(s)),
-    "docker-api-tcp": docker_api_tcp,
+    "docker-api-port": docker_api_port,
+    "dind-tls-off": dind_tls_off,
     "host-binding-loopback": host_binding_loopback,
 }
 

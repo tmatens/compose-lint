@@ -139,13 +139,36 @@ def test_build_args_uses_the_cl0020_key_and_literal_tests() -> None:
     assert not _one("build-args-credential", {"build": "."})
 
 
-def test_docker_api_tcp_matches_the_port_and_the_tls_switch() -> None:
-    assert _one("docker-api-tcp", {"ports": ["2375:2375"]})
-    assert _one("docker-api-tcp", {"ports": [{"target": 2375, "published": 9000}]})
-    assert _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
-    assert _one("docker-api-tcp", {"environment": ["DOCKER_TLS_CERTDIR="]})
-    assert not _one("docker-api-tcp", {"ports": ["2376:2376"]})
-    assert not _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": "/certs"}})
+def test_docker_api_port_matches_the_port_alone() -> None:
+    assert _one("docker-api-port", {"ports": ["2375:2375"]})
+    assert _one("docker-api-port", {"ports": [{"target": 2375, "published": 9000}]})
+    assert not _one("docker-api-port", {"ports": ["2376:2376"]})
+    assert not _one("docker-api-port", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
+
+
+def test_dind_tls_off_matches_the_variable_and_a_dockerd_command_line() -> None:
+    assert _one("dind-tls-off", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
+    assert _one("dind-tls-off", {"environment": ["DOCKER_TLS_CERTDIR="]})
+    assert _one("dind-tls-off", {"command": "dockerd -H tcp://0.0.0.0:2375"})
+    assert _one("dind-tls-off", {"command": ["dockerd", "--host=tcp://0.0.0.0:2375"]})
+    assert _one(
+        "dind-tls-off", {"entrypoint": ["/usr/local/bin/dockerd", "--tls=false"]}
+    )
+    assert not _one("dind-tls-off", {"environment": {"DOCKER_TLS_CERTDIR": "/certs"}})
+    assert not _one("dind-tls-off", {"ports": ["2375:2375"]})
+    assert not _one(
+        "dind-tls-off",
+        {"command": "dockerd -H tcp://0.0.0.0:2376 --tlsverify --tlscacert /ca.pem"},
+    )
+    assert not _one("dind-tls-off", {"command": "dockerd -H unix:///run/docker.sock"})
+
+
+def test_dind_tls_off_needs_dockerd_named_on_the_command_line() -> None:
+    # Other programs and Docker clients take a tcp:// argument too.
+    assert not _one("dind-tls-off", {"command": "dockerize -wait tcp://db:5432"})
+    assert not _one("dind-tls-off", {"command": "docker -H tcp://dind:2375 ps"})
+    assert not _one("dind-tls-off", {"command": ["--tls=false"]})
+    assert not _one("dind-tls-off", {"command": 'dockerize "unterminated'})
 
 
 def test_dbus_bind_matches_socket_and_directory_but_not_a_sibling() -> None:
@@ -194,10 +217,10 @@ def test_host_binding_reads_odd_values_without_raising() -> None:
 
 
 def test_a_tls_certdir_passed_through_from_the_host_is_not_counted() -> None:
-    assert _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
-    assert _one("docker-api-tcp", {"environment": ["DOCKER_TLS_CERTDIR="]})
-    assert not _one("docker-api-tcp", {"environment": {"DOCKER_TLS_CERTDIR": None}})
-    assert not _one("docker-api-tcp", {"environment": ["DOCKER_TLS_CERTDIR"]})
+    assert _one("dind-tls-off", {"environment": {"DOCKER_TLS_CERTDIR": ""}})
+    assert _one("dind-tls-off", {"environment": ["DOCKER_TLS_CERTDIR="]})
+    assert not _one("dind-tls-off", {"environment": {"DOCKER_TLS_CERTDIR": None}})
+    assert not _one("dind-tls-off", {"environment": ["DOCKER_TLS_CERTDIR"]})
 
 
 def test_build_forms() -> None:
