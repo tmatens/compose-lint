@@ -54,6 +54,20 @@ python scripts/corpus/charts.py latest       # or a specific runs/<ts>
 
 Commit the regenerated `docs/assets/*.svg` alongside the report when the pinned run changes. matplotlib is a maintainer-only extra — it is deliberately absent from every `requirements*.lock` and never reaches the runtime wheel (PyYAML-only).
 
+## Demand for a form no rule grades yet
+
+`demand.py` counts a named form the way `docs/ASSURANCE.md` ("Triage for a newly found gap") defines demand: services in the five prevalence tiers, the overlay tier beside it, synthetic and lab never counted, distinct repositories and the largest repository's share, and which rule findings those services already carry in a run. It prints counts, tier names and rule ids only.
+
+```bash
+python scripts/corpus/demand.py --list
+python scripts/corpus/demand.py network-mode-bridge
+python scripts/corpus/demand.py dbus-bind --run <run>
+```
+
+A form is a function registered in `FORMS`. Add one in the issue that proposes the change, so the count in that issue can be repeated. `latest` is the newest run by timestamp, which is not always the newest compose-lint version (a retro run of an old release sorts last); check the version the script prints.
+
+A targeted sample (files found by searching public repositories for the form itself) is a different thing and never goes in this cache. It shows what a rare form looks like in real files; it cannot say how common the form is, and merging it would bias every prevalence figure.
+
 ## Report numbers
 
 `report_numbers.py` computes the figures in `docs/state-of-compose.md` that `summary.md` and `tier_summary.md` do not carry: per-service rates, file-age buckets, the overlay lane, the replication lane and the repo-resampling intervals. With `--base` it also prints the same-files delta between two runs of one snapshot, which is how an edition reports what a new compose-lint version changed. It prints JSON with counts, rates and rule ids only.

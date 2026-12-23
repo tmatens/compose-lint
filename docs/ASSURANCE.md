@@ -97,6 +97,18 @@ before any work is spent on it.
 
 **Demand** is the number of corpus services that contain the exact form the
 change would grade, or stop grading, measured over the current corpus.
+It counts services in the five tiers that feed prevalence figures
+(canonical, selfhosted, collections, popular and longtail). The overlay tier
+is reported beside it as a second number: an override or variant file is real
+deployment intent, and it is also half the corpus, so it is shown and not
+folded in. Files in the synthetic and lab tiers are test fixtures and
+deliberately vulnerable environments, and never count. A count is reported
+with the number of distinct repositories and the largest single repository's
+share, because one catalogue repeating a convention across a hundred files
+is one author's choice. `scripts/corpus/demand.py` produces all of these for
+a named form, so two counts of the same form agree. Overshadowing is read
+from a corpus run made with the compose-lint version under discussion; the
+script prints which version made the run it read.
 A service is **overshadowed** when a finding it already carries calls for the
 same fix, or for a fix that would also remove the new finding: a more severe
 finding, another spelling of the same primitive (the rule's spelling table says
