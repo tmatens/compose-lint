@@ -232,6 +232,7 @@ DOCKER_PATH = {
     "release-gate",
     "docker-build",
     "docker-publish",
+    "post-release-scan",
 }
 PUSH_ONLY = {
     "build",

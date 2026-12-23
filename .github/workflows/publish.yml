@@ -861,6 +861,33 @@ jobs:
   # ever holds the delete-capable Docker Hub PAT. Implementation lives in
   # `scripts/update-dockerhub-description.sh`; the action.yml just forwards
   # inputs.
+  # The image behind `latest` just changed, so what the Security tab and the
+  # rolling fixable-vulnerability issue say about it is out of date until the
+  # next daily scan. Dispatch that scan now; it rebuilds the issue as its
+  # last job. A dispatch, not a job here: the scan uploads its SARIF for the
+  # ref it runs on, and the alerts that matter are `main`'s, not this tag's.
+  # Nothing waits for it, and a dispatch that fails costs a few hours of
+  # stale alerts, not the release, so it warns instead of failing the run.
+  # A dispatch republish moves the image too and skips `build`, hence the
+  # explicit condition, as on docker-publish.
+  post-release-scan:
+    needs: docker-publish
+    if: ${{ !cancelled() && needs.docker-publish.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the Scout scan on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh workflow run scout-scan.yml --ref main -f post-release=true; then
+            echo "::warning::Could not dispatch scout-scan.yml. The code-scanning alerts and the fixable-vulnerability issue catch up on the next daily scan."
+          fi
+
   # Push-only: a dispatch republish of an older tag would otherwise roll the
   # overview back to that tag's copy.
   dockerhub-description:

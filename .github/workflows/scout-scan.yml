@@ -2,6 +2,15 @@ name: Docker Scout (scheduled)
 
 on:
   workflow_dispatch:
+    inputs:
+      post-release:
+        description: >-
+          Set by publish.yml's post-release-scan job, which dispatches this
+          workflow once a release has replaced the published image. It marks
+          the run as unattended, so a failure opens an issue. Leave it off
+          for a run you are watching.
+        type: boolean
+        default: false
   schedule:
     # Daily; catches new advisories against the published image.
     - cron: "0 6 * * *"
@@ -70,6 +79,29 @@ jobs:
           sarif_file: scout-results.sarif
           category: docker-scout-scheduled
 
-      - name: Report scheduled failure as issue
-        if: failure() && github.event_name == 'schedule'
+      - name: Report unattended failure as issue
+        if: failure() && (github.event_name == 'schedule' || inputs.post-release)
         uses: $/.github/actions/report-scheduled-failure
+        with:
+          trigger: ${{ github.event_name == 'schedule' && 'Scheduled' || 'Post-release' }}
+
+  # The rolling fixable-vulnerability issue, rebuilt straight after the scan
+  # instead of on a clock of its own. Its check of image findings with no fix
+  # reads the alerts the job above uploaded, and upload-sarif returns only
+  # once GitHub has processed them, so `needs:` is the whole ordering.
+  # `!cancelled()` because a failed scan (a critical CVE fails it on purpose)
+  # is no reason to leave the issue stale: the report runs its own scans.
+  report:
+    name: Fixable-vulnerability report
+    needs: scout
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      issues: write
+      security-events: read
+    uses: $/.github/workflows/vuln-report.yml
+    with:
+      unattended: ${{ github.event_name == 'schedule' && 'Scheduled' || inputs.post-release && 'Post-release' || '' }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_READ_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN }}

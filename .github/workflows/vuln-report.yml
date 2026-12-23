@@ -34,12 +34,28 @@ name: Fixable vulnerability report
 # package update first, and Scout's advisory data changes between scans.
 # An accepted entry that both scans have dropped is reported as stale.
 
+# No schedule of its own. scout-scan.yml calls it as its last job, on its
+# daily run and on the run publish.yml dispatches after a release, so the
+# report always follows a scan of the image it is about and sees that scan's
+# alerts. A manual run here still works and compares with whatever the last
+# scan uploaded.
 on:
   workflow_dispatch:
-  schedule:
-    # 30 min after scout-scan.yml's 06:00 sweep, so the image scan below
-    # sees the same day's advisory data.
-    - cron: "30 6 * * *"
+  workflow_call:
+    inputs:
+      unattended:
+        description: >-
+          What set the calling run off when nobody is watching it
+          ("Scheduled" or "Post-release"), for the title of the issue a
+          failure opens. Empty for a run someone started by hand, which
+          opens none.
+        type: string
+        default: ""
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_READ_TOKEN:
+        required: true
 
 permissions: {}
 
@@ -236,8 +252,12 @@ jobs:
             echo "No fixable vulnerabilities and no open issue. Nothing to do."
           fi
 
-      - name: Report scheduled failure as issue
-        if: failure() && github.event_name == 'schedule'
+      # `github.workflow` is the calling workflow's name here, so the leg is
+      # what keeps this thread apart from a failure of the scan itself.
+      - name: Report unattended failure as issue
+        if: failure() && inputs.unattended != ''
         uses: $/.github/actions/report-scheduled-failure
         with:
+          trigger: ${{ inputs.unattended }}
+          leg: fixable-vulnerability report
           note: The vulnerability report did not complete, so the rolling issue may be stale.
