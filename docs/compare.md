@@ -531,6 +531,13 @@ A custom Checkov policy cannot help, because Checkov never loads the file.
   [Docker Scout](https://www.docker.com/products/docker-scout/).
 - **Lint Dockerfiles.** It reads `compose.yaml` and `docker-compose.yml`,
   never `Dockerfile`. Pair it with [Hadolint](https://github.com/hadolint/hadolint).
+- **Grade the build.** Rules grade the containers a file deploys
+  ([ADR-040](adr/040-grade-every-container-the-file-deploys.md)). The
+  `build:` block configures a build, which runs on the build host and is
+  gone before anything is deployed, so `build.network: host`, a remote
+  `build.context` with no commit pinned, and the `FROM` line of a
+  `dockerfile_inline` are not graded. An inline Dockerfile is still a
+  Dockerfile.
 - **Watch running containers.** It is a static analyzer. See
   [Security expectations](SECURITY-EXPECTATIONS.md) for the full list.
 
@@ -546,7 +553,9 @@ the OWASP cheat sheet asks for that compose-lint has no rule for:
   bridge, so the `docker0` bridge that CIS 5.30 asks not to use is avoided
   without a `networks:` key, and whether two services of one project should
   reach each other is a design decision no rule grades
-  ([CL-0008](rules/CL-0008.md)).
+  ([CL-0008](rules/CL-0008.md)). A service that writes
+  `network_mode: bridge` does join `docker0`; that is not graded either, and
+  the CL-0008 page says why.
 - **No `pids_limit`** (Rule 7). CL-0012 flagged this and was retired. On a
   systemd host the limit is bounded by `DefaultTasksMax` whether or not the
   file sets it.
