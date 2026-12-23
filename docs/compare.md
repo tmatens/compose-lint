@@ -538,6 +538,12 @@ A custom Checkov policy cannot help, because Checkov never loads the file.
   `build.context` with no commit pinned, and the `FROM` line of a
   `dockerfile_inline` are not graded. An inline Dockerfile is still a
   Dockerfile.
+- **Grade overlay network encryption.** Every rule assumes rootful Docker
+  Engine at default configuration ([severity model](severity.md)), and a
+  default engine is not in a swarm. An overlay
+  network needs Swarm mode: outside a swarm, Docker Engine 29.10.2 refuses to
+  create one (`This node is not a swarm manager`). So `encrypted` under an
+  overlay network's `driver_opts` is not graded.
 - **Watch running containers.** It is a static analyzer. See
   [Security expectations](SECURITY-EXPECTATIONS.md) for the full list.
 
