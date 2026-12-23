@@ -13,8 +13,8 @@ per-channel publish contract see [`DISTRIBUTION.md`](DISTRIBUTION.md).
 | `cflite-batch.yml`        | Nightly (04:17 UTC) + manual               | Deeper fuzzing across both sanitizers                  |
 | `codeql.yml`              | Every PR + weekly (Mon 04:27 UTC)          | Static analysis, results in Code Scanning              |
 | `scorecard.yml`           | Branch-protection change + weekly          | OpenSSF Scorecard, results in Code Scanning            |
-| `scout-scan.yml`          | Daily (06:00 UTC) + manual                 | Docker Scout CVE scan against the published image      |
-| `vuln-report.yml`         | Daily (06:30 UTC) + manual                 | Rolling issue listing every vulnerability with a fix, and every image finding with no fix that still needs a decision |
+| `scout-scan.yml`          | Daily (06:00 UTC) + after a release + manual | Docker Scout CVE scan against the published image      |
+| `vuln-report.yml`         | After every `scout-scan.yml` scan + manual | Rolling issue listing every vulnerability with a fix, and every image finding with no fix that still needs a decision |
 | `publish.yml`             | `v*` tag push + manual (Docker republish on a tag) | Release pipeline — see `RELEASING.md`          |
 | `release-prep.yml`        | Manual (`workflow_dispatch`, maintainer)   | Opens the "Prepare X.Y.Z release" PR                   |
 | `marketplace-smoke.yml`   | Push to `main` touching the file + manual + weekly cron | Verifies the published action, pre-commit hook, and the `uvx`/`pipx run` one-shot forms end-to-end; after a release, re-records the README demos if their output changed |
@@ -258,6 +258,17 @@ new CVEs filed against the packages in the runtime image after the release
 shipped. Results go to **Security → Code Scanning** under the
 `docker-scout-scheduled` category.
 
+It also runs after a release. `publish.yml`'s `post-release-scan` job
+dispatches it on `main` once `docker-publish` has replaced the image, so the
+alerts a release fixed close then and not at the next 06:00. The dispatch
+sets the `post-release` input, which marks the run as unattended: a failure
+opens a `Post-release run failed:` issue, as a scheduled one opens
+`Scheduled run failed:`. A dispatch that fails only warns in the publish
+run, and the daily scan catches up.
+
+Its last job calls `vuln-report.yml` (below), whether the scan passed or
+not.
+
 Scheduled CVE scans need no action unless a high-severity alert appears —
 at that point the fix is usually the daily refresh of the Wolfi package
 locks taking the fixed package, which ships in the next release.
@@ -282,7 +293,9 @@ authenticates its own download.
 
 ## Fixable-vulnerability report — `vuln-report.yml`
 
-Runs daily (06:30 UTC), just after the Scout sweep. It answers one
+Runs as the last job of every `scout-scan.yml` run, so daily and after
+each release, and can be dispatched by hand. It has no schedule of its own:
+following the scan is what lets it read that scan's alerts. It answers one
 question: **is there anything with an available fix right now?**
 
 The blocking gates elsewhere are severity-scoped on purpose — the
