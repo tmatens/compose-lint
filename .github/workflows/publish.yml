@@ -577,6 +577,68 @@ jobs:
           sarif_file: scout-results.sarif
           category: docker-scout
 
+      # Input for the release notes, not a gate. The steps below scan this
+      # image and the previous release's image at all severities, minutes
+      # apart, so that create-release can list the CVEs the previous image
+      # is reported for and this one is not. Scanning both here, rather
+      # than reading an older scan of the previous image, keeps Scout's
+      # advisory data the same on both sides of the comparison.
+      #
+      # Every step is `continue-on-error`: a scan that fails here costs the
+      # release notes one section and must not cost the release. They run
+      # after the gate, so a release the gate stops does not pay for them.
+      #
+      # Tag pushes only. The latest release is the previous one until
+      # create-release runs; on a re-run after that it is this tag, and
+      # there is nothing to compare.
+      - name: Resolve the previous release
+        id: previous
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          previous=$(gh release view --json tagName --jq .tagName)
+          if [ "${previous}" = "${TAG}" ]; then
+            echo "::notice::${TAG} is already the latest release; no comparison scan."
+            exit 0
+          fi
+          if ! [[ "${previous}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::warning::Latest release tag is not vX.Y.Z; no comparison scan."
+            exit 0
+          fi
+          echo "${previous#v}" > scout-compare-version.txt
+          echo "version=${previous#v}" >> "${GITHUB_OUTPUT}"
+      - name: Scan this image at all severities
+        if: steps.previous.outputs.version != ''
+        continue-on-error: true
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
+        with:
+          command: cves
+          image: local://composelint/compose-lint:scout
+          exit-code: false
+          sarif-file: scout-compare-current.sarif
+      - name: Scan the previous release's image at all severities
+        if: steps.previous.outputs.version != ''
+        continue-on-error: true
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
+        with:
+          command: cves
+          image: composelint/compose-lint:${{ steps.previous.outputs.version }}
+          exit-code: false
+          sarif-file: scout-compare-previous.sarif
+      - name: Keep both scans for the release notes
+        if: steps.previous.outputs.version != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scout-compare
+          path: scout-compare-*
+          if-no-files-found: ignore
+
   # Single approval gate — all smoke tests (PyPI + Docker) must pass first.
   # Configure the 'release' GitHub Environment with required reviewers.
   #
@@ -934,6 +996,42 @@ jobs:
           if [ ! -s notes.md ]; then
             echo "::error::No CHANGELOG section found for ${version}"
             exit 1
+          fi
+      # The changelog is written before the release is scanned, so it cannot
+      # say which image CVEs the release cleared. docker-scout scanned this
+      # image and the previous release's; the script lists what only the
+      # previous one is reported for, and writes nothing when that is
+      # nothing. The section goes in the release body only: CHANGELOG.md is
+      # a committed file and a scanner's result is not part of it.
+      #
+      # Both steps are `continue-on-error`, and the section is appended only
+      # after the script has succeeded. A missing artifact or a scan that
+      # cannot be read leaves the notes as the changelog wrote them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: scout-compare
+          path: scout-compare/
+      - name: Add the image vulnerabilities no longer reported
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ ! -f scout-compare/scout-compare-version.txt ]; then
+            echo "::notice::No comparison scans; the release notes carry no image section."
+            exit 0
+          fi
+          previous=$(cat scout-compare/scout-compare-version.txt)
+          if ! [[ "${previous}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::warning::Unexpected previous version; no image section."
+            exit 0
+          fi
+          python3 scripts/release_vuln_notes.py \
+            --previous-sarif scout-compare/scout-compare-previous.sarif \
+            --current-sarif scout-compare/scout-compare-current.sarif \
+            --previous-version "${previous}" \
+            --out image-section.md
+          if [ -s image-section.md ]; then
+            { echo; cat image-section.md; } >> notes.md
           fi
       - name: Create GitHub Release
         # Attach wheels, sdist, Sigstore bundles, SBOM and SLSA build
