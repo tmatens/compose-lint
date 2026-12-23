@@ -537,10 +537,7 @@ A custom Checkov policy cannot help, because Checkov never loads the file.
   gone before anything is deployed, so `build.network: host`, a remote
   `build.context` with no commit pinned, and the `FROM` line of a
   `dockerfile_inline` are not graded. An inline Dockerfile is still a
-  Dockerfile, and the Compose reference describes pinning a remote context
-  to a commit without recommending it. A build-only service (no `image:`) is skipped by
-  [CL-0004](rules/CL-0004.md) and [CL-0019](rules/CL-0019.md) for the same
-  reason.
+  Dockerfile.
 - **Watch running containers.** It is a static analyzer. See
   [Security expectations](SECURITY-EXPECTATIONS.md) for the full list.
 
