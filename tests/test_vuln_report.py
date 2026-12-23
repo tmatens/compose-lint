@@ -132,6 +132,118 @@ def test_image_cves_are_reported_with_severity_bands(tmp_path: Path) -> None:
     assert body.index("CVE-2026-0002") < body.index("CVE-2026-0001")
     # A medium image CVE counts: fixability gates, not severity.
     assert "**2 fixable vulnerabilities**" in body
+    # Neither result has a package line, so they are not folded together.
+    assert len([x for x in body.splitlines() if x.startswith("| `—`")]) == 2
+
+
+def _scout_result(cve: str, purl: str, fixed: str) -> dict[str, object]:
+    """One result, laid out as Scout writes it: padded columns, CRLF-free."""
+    lines = [
+        f"Vulnerability    :{cve}",
+        "Severity         :HIGH",
+        f"Package          :{purl}",
+        f"Affected range   :<{fixed}",
+        f"Fixed version    :{fixed}",
+        "EPSS Score       :0.002380",
+    ]
+    return {"ruleId": cve, "message": {"text": "".join(f"{x}   \n" for x in lines)}}
+
+
+def _scout_sarif(
+    scores: dict[str, str], results: list[dict[str, object]]
+) -> dict[str, object]:
+    rules = [
+        {"id": cve, "properties": {"security-severity": score}}
+        for cve, score in scores.items()
+    ]
+    return {"runs": [{"tool": {"driver": {"rules": rules}}, "results": results}]}
+
+
+# The identifiers Scout lists one installed Wolfi package under. A subpackage
+# names its source in two of them; the source package names it in one.
+def _wolfi_purls(name: str, version: str, source: str) -> list[str]:
+    base = f"pkg:apk/wolfi/{name}@{version}?arch=x86_64"
+    upstream = "" if name == source else f"&upstream={source}"
+    return [
+        f"{base}&distro=wolfi",
+        f"{base}&distro=wolfi-20230201{upstream}",
+        f"{base}&origin={source}",
+    ]
+
+
+def test_image_results_are_grouped_by_source_package_and_fix(tmp_path: Path) -> None:
+    libc = [
+        purl
+        for name in ("glibc-2.44", "glibc-2.44-locale-posix", "ld-linux-2.44")
+        for purl in _wolfi_purls(name, "2.44-r33", "glibc-2.44")
+    ]
+    python = [
+        purl
+        for name in ("python-3.15", "python-3.15-base")
+        for purl in _wolfi_purls(name, "3.15.3-r0", "python-3.15")
+    ]
+    results = [
+        _scout_result(cve, purl, "2.44-r34")
+        for cve in ("CVE-2026-0011", "CVE-2026-0012")
+        for purl in libc
+    ] + [_scout_result("CVE-2026-0013", purl, "3.15.3-r1") for purl in python]
+    sarif = _scout_sarif(
+        {"CVE-2026-0011": "5.0", "CVE-2026-0012": "7.5", "CVE-2026-0013": "4.3"},
+        results,
+    )
+    proc, out = run(tmp_path, CLEAN, sarif)
+    assert proc.returncode == 0, proc.stderr
+    body = out.read_text("utf-8")
+
+    # 24 results, two fixes to take. The row carries the highest severity.
+    assert len(results) == 24
+    rows = [line for line in body.splitlines() if line.startswith("| `")]
+    assert rows == [
+        "| `glibc-2.44` | 2.44-r33 | 2.44-r34 | high "
+        "| `CVE-2026-0011`, `CVE-2026-0012` "
+        "| `glibc-2.44`, `glibc-2.44-locale-posix`, `ld-linux-2.44` |",
+        "| `python-3.15` | 3.15.3-r0 | 3.15.3-r1 | medium "
+        "| `CVE-2026-0013` | `python-3.15`, `python-3.15-base` |",
+    ]
+    # The count is CVEs, not results and not rows.
+    assert "**3 fixable vulnerabilities**" in body
+    assert _outputs(tmp_path)["title"] == "Fixable vulnerabilities (3)"
+    assert "image=3" in proc.stdout
+
+
+def test_a_package_with_no_stated_source_is_its_own_row(tmp_path: Path) -> None:
+    sarif = _scout_sarif(
+        {"CVE-2026-0014": "3.1"},
+        [
+            _scout_result(
+                "CVE-2026-0014",
+                "pkg:deb/debian/zlib1g@1%3A1.3-1%2Bb1?os_name=debian",
+                "1:1.3-2",
+            )
+        ],
+    )
+    proc, out = run(tmp_path, CLEAN, sarif)
+    assert proc.returncode == 0, proc.stderr
+    assert (
+        "| `zlib1g` | 1:1.3-1+b1 | 1:1.3-2 | low | `CVE-2026-0014` | `zlib1g` |"
+        in out.read_text("utf-8")
+    )
+
+
+def test_one_package_with_two_fix_versions_is_two_rows(tmp_path: Path) -> None:
+    purl = "pkg:apk/wolfi/openssl@4.0.4-r4?arch=x86_64&distro=wolfi"
+    sarif = _scout_sarif(
+        {"CVE-2026-0015": "7.5", "CVE-2026-0016": "7.5"},
+        [
+            _scout_result("CVE-2026-0015", purl, "4.0.4-r5"),
+            _scout_result("CVE-2026-0016", purl, "4.0.4-r6"),
+        ],
+    )
+    proc, out = run(tmp_path, CLEAN, sarif)
+    assert proc.returncode == 0, proc.stderr
+    body = out.read_text("utf-8")
+    assert "| `openssl` | 4.0.4-r4 | 4.0.4-r5 | high | `CVE-2026-0015` |" in body
+    assert "| `openssl` | 4.0.4-r4 | 4.0.4-r6 | high | `CVE-2026-0016` |" in body
 
 
 def test_missing_pip_audit_report_fails_loudly(tmp_path: Path) -> None:
