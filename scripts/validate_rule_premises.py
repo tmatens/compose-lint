@@ -1229,8 +1229,13 @@ try:
         raise PermissionError("bus refused EXTERNAL auth")
     sock.sendall(b"BEGIN\r\n")
     call(sock, 1, BUS, "/org/freedesktop/DBus", BUS, "Hello")
-    _, _, body = reply(sock, 1)
+    ok, err, body = reply(sock, 1)
     me = body[4 : 4 + struct.unpack_from("<I", body)[0]].decode()
+    if not ok:
+        # The bus's own words for the refusal: an LSM that mediates D-Bus
+        # names itself here, and nothing else in the reply does.
+        print("HELLO", err, "|", me)
+        raise SystemExit
     whose = "GetConnectionUnixUser"
     call(sock, 2, BUS, "/org/freedesktop/DBus", BUS, whose, "s", s(me))
     ok, err, body = reply(sock, 2)
