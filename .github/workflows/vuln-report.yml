@@ -246,8 +246,16 @@ jobs:
             fi
           elif [ -n "${existing}" ]; then
             echo "Nothing fixable and no image finding to decide; closing #${existing}"
+            # Name the release that shipped while the issue was open, since
+            # that is usually what cleared it. Both timestamps are UTC in
+            # one format, so they compare as strings. Best effort: without
+            # it the comment still says what was verified.
+            opened=$(gh issue view "${existing}" --json createdAt --jq .createdAt)
+            released=$(gh release view --json tagName,url,publishedAt \
+              --jq "select(.publishedAt > \"${opened}\") | \" [\(.tagName)](\(.url)) was released while this issue was open.\"" \
+              || true)
             gh issue close "${existing}" --reason completed --comment \
-              "All previously reported vulnerabilities are resolved or have no available fix, and every image finding with no fix has an accepted entry. Verified by ${RUN_URL}."
+              "All previously reported vulnerabilities are resolved or have no available fix, and every image finding with no fix has an accepted entry.${released} Verified by ${RUN_URL}."
           else
             echo "No fixable vulnerabilities and no open issue. Nothing to do."
           fi

@@ -494,7 +494,13 @@ After approval, `publish` and `docker-publish` run in parallel.
       `create-release` job (runs after both `publish` and
       `docker-publish` succeed). Notes come from the matching
       `## [X.Y.Z]` section in `CHANGELOG.md`. Wheels, sdist, and
-      Sigstore bundles are attached as release assets.
+      Sigstore bundles are attached as release assets. When the previous
+      release's image is reported for CVEs that this one is not, the
+      notes end with an "Image vulnerabilities no longer reported"
+      section (`scripts/release_vuln_notes.py`), built from Docker Scout
+      scans of both images taken in the `docker-scout` job. It is
+      generated, appears only in the release body, and is left out when a
+      scan fails or nothing was cleared, so its absence is not a claim.
 - [ ] **Marketplace smoke test pin bump** — `publish.yml`'s
       `bump-marketplace-smoke-pin` job (runs after `create-release`)
       opens a follow-up PR with the new SHA in both
