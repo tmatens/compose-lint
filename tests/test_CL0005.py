@@ -576,3 +576,301 @@ class TestHostIpComposeRefuses:
 
     def test_loopback_is_not_flagged(self) -> None:
         assert self._findings('        host_ip: "127.0.0.1"\n') == []
+
+
+_OPT = "com.docker.network.bridge.host_binding_ipv4"
+
+
+def _engine_findings(text: str) -> list[Finding]:
+    from compose_lint.engine import run_rules
+
+    data, lines = loads(text, use_env=False)
+    return [f for f in run_rules(data, lines) if f.rule_id == "CL-0005"]
+
+
+def _on_network(
+    network: str, *, service: str = "    networks: [lo]\n", port: str = '"8080:80"'
+) -> list[Finding]:
+    """CL-0005 on one service publishing ``port``, with ``network`` as `lo`."""
+    return _engine_findings(
+        "services:\n  web:\n    image: nginx:1.27\n"
+        + service
+        + f"    ports:\n      - {port}\n"
+        + "networks:\n  lo:\n"
+        + network
+    )
+
+
+_LOOPBACK = f'    driver_opts:\n      {_OPT}: "127.0.0.1"\n'
+
+
+class TestHostBindingLoopback:
+    """A network's `host_binding_ipv4` decides where an address-less port binds.
+
+    Measured on Docker Engine 29.10.2 with Compose 5.5.0, default daemon
+    settings: on a network that sets the option to `127.0.0.1`, `"8080:80"` and
+    a long-syntax entry with no `host_ip` bind `127.0.0.1` only, and an
+    explicit `0.0.0.0:8080:80` binds `0.0.0.0` (#1505).
+    """
+
+    @staticmethod
+    def _fixture() -> dict[str, list[Finding]]:
+        from compose_lint.engine import run_rules
+
+        data, lines = load_compose(FIXTURES / "ports_host_binding.yml")
+        by_service: dict[str, list[Finding]] = {name: [] for name in data["services"]}
+        for finding in run_rules(data, lines):
+            if finding.rule_id == "CL-0005":
+                by_service[finding.service].append(finding)
+        return by_service
+
+    def test_fixture_services_are_graded_as_named(self) -> None:
+        by_service = self._fixture()
+        flagged = {name for name, findings in by_service.items() if findings}
+        assert flagged == {
+            "flagged_explicit_address",
+            "flagged_mixed_networks",
+            "flagged_mixed_networks_mapping",
+            "flagged_lan_address",
+            "flagged_unresolved",
+            "flagged_ipv6_loopback",
+            "flagged_external",
+            "flagged_other_driver",
+            "flagged_undefined_network",
+            "flagged_default_network",
+            "flagged_network_mode",
+        }
+        assert set(by_service) - flagged == {
+            "not_flagged_short",
+            "not_flagged_long",
+            "not_flagged_every_network",
+        }
+
+    def test_explicit_address_overrides_the_network(self) -> None:
+        findings = self._fixture()["flagged_explicit_address"]
+        assert [f.evidence for f in findings] == [
+            "0.0.0.0:8080:80",
+            "[::]:8081:81",
+            "::82",
+            "8083:83",
+        ]
+
+    def test_empty_host_port_is_not_an_address(self) -> None:
+        # `:9000` is an empty host port with no address field, the same
+        # publish as `9000`. `::81` writes the address field and leaves it
+        # empty, which was not measured, so it is graded as written.
+        assert _on_network(_LOOPBACK, port='":9000"') == []
+        assert len(_on_network(_LOOPBACK, port='"::81"')) == 1
+
+    def test_short_bare_and_long_entries_are_not_flagged(self) -> None:
+        for port in (
+            '"8080:80"',
+            "8080:80/udp",
+            '"80"',
+            "3000-3005",
+            "${HOSTPORT}:80",
+            "target: 80\n        published: 8080",
+            "target: 80",
+        ):
+            assert _on_network(_LOOPBACK, port=port) == [], port
+
+    def test_mapping_form_of_service_networks(self) -> None:
+        service = "    networks:\n      lo:\n        aliases: [web]\n"
+        assert _on_network(_LOOPBACK, service=service) == []
+        assert _on_network(_LOOPBACK, service="    networks:\n      lo:\n") == []
+
+    def test_any_ipv4_loopback_address_counts(self) -> None:
+        for value in ('"127.0.0.1"', "127.0.0.2", "127.255.255.254"):
+            network = f"    driver_opts:\n      {_OPT}: {value}\n"
+            assert _on_network(network) == [], value
+
+    def test_default_is_resolved_before_the_value_is_read(self) -> None:
+        network = f"    driver_opts:\n      {_OPT}: ${{BIND_ADDR:-127.0.0.1}}\n"
+        assert _on_network(network) == []
+        network = f"    driver_opts:\n      {_OPT}: ${{BIND_ADDR:-0.0.0.0}}\n"
+        assert len(_on_network(network)) == 1
+
+    def test_explicit_bridge_driver_and_external_false(self) -> None:
+        assert _on_network("    driver: bridge\n" + _LOOPBACK) == []
+        assert _on_network("    external: false\n" + _LOOPBACK) == []
+
+    def test_anchored_and_merged_network_definitions(self) -> None:
+        text = (
+            "x-lo: &lo\n"
+            f'  driver_opts:\n    {_OPT}: "127.0.0.1"\n'
+            "services:\n"
+            "  a:\n    image: nginx:1.27\n    networks: [one]\n"
+            "    ports: &ports\n      - 8080:80\n"
+            "  b:\n    image: nginx:1.27\n    networks: [two]\n    ports: *ports\n"
+            "  c:\n    image: nginx:1.27\n    networks: [plain]\n    ports: *ports\n"
+            "networks:\n"
+            "  one: *lo\n"
+            "  two:\n    <<: *lo\n    name: two\n"
+            "  plain: {}\n"
+        )
+        assert {f.service for f in _engine_findings(text)} == {"c"}
+
+    def test_default_network_carries_the_option(self) -> None:
+        text = (
+            "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - 8080:80\n"
+            "networks:\n  default:\n" + _LOOPBACK
+        )
+        assert _engine_findings(text) == []
+
+    def test_default_network_without_the_option_is_flagged(self) -> None:
+        service = "services:\n  web:\n    image: nginx:1.27\n    ports: [8080:80]\n"
+        for networks in (
+            "",
+            "networks:\n  default: {}\n",
+            "networks:\n  default:\n",
+            # The option on a network the service is not attached to.
+            "networks:\n  lo:\n" + _LOOPBACK,
+        ):
+            assert len(_engine_findings(service + networks)) == 1, networks
+
+    def test_every_attached_network_must_bind_loopback(self) -> None:
+        text = (
+            "services:\n  web:\n    image: nginx:1.27\n"
+            "    networks: [lo, {second}]\n    ports:\n      - 8080:80\n"
+            "networks:\n  lo:\n" + _LOOPBACK + "  other:\n{other}"
+        )
+        both = text.replace("{second}", "other").replace(
+            "{other}", f"    driver_opts:\n      {_OPT}: 127.0.0.2\n"
+        )
+        assert _engine_findings(both) == []
+        # The bind address follows the network that supplies the default
+        # gateway, which is not modelled, so the mixed case stays flagged
+        # whatever gw_priority or the names say.
+        mixed = text.replace("{second}", "other").replace("{other}", "    {}\n")
+        assert len(_engine_findings(mixed)) == 1
+        prioritised = (
+            "services:\n  web:\n    image: nginx:1.27\n"
+            "    networks:\n      lo:\n        gw_priority: 1\n      other: {}\n"
+            "    ports:\n      - 8080:80\n"
+            "networks:\n  lo:\n" + _LOOPBACK + "  other: {}\n"
+        )
+        assert len(_engine_findings(prioritised)) == 1
+        undefined = text.replace("{second}", "missing").replace("{other}", "    {}\n")
+        assert len(_engine_findings(undefined)) == 1
+
+    def test_values_that_are_not_a_literal_ipv4_loopback_are_flagged(self) -> None:
+        for value in (
+            '"192.168.1.10"',
+            '"0.0.0.0"',
+            "${BIND_ADDR}",
+            "${BIND_ADDR:-}",
+            '"::1"',
+            '"[::1]"',
+            '"::ffff:127.0.0.1"',
+            "localhost",
+            '" 127.0.0.1"',
+            '"127.1"',
+            # Not a string: an integer, a float, a boolean, null, a sequence.
+            "127",
+            "127.0",
+            "true",
+            "",
+            "[127.0.0.1]",
+        ):
+            network = f"    driver_opts:\n      {_OPT}: {value}\n"
+            assert len(_on_network(network)) == 1, value
+
+    def test_networks_whose_options_do_not_apply_are_flagged(self) -> None:
+        for network in (
+            "    {}\n",
+            "    driver_opts: {}\n",
+            "    driver_opts: [none]\n",
+            "    external: true\n" + _LOOPBACK,
+            "    external:\n      name: shared\n" + _LOOPBACK,
+            "    external: ${EXTERNAL}\n" + _LOOPBACK,
+            "    driver: macvlan\n" + _LOOPBACK,
+            "    driver: overlay\n" + _LOOPBACK,
+            "    driver: ${DRIVER}\n" + _LOOPBACK,
+        ):
+            assert len(_on_network(network)) == 1, network
+
+    def test_network_mode_services_are_flagged(self) -> None:
+        for mode in ("bridge", "host", "none", "service:other"):
+            text = (
+                "services:\n  web:\n    image: nginx:1.27\n"
+                f'    network_mode: "{mode}"\n    ports:\n      - 8080:80\n'
+                "networks:\n  default:\n" + _LOOPBACK
+            )
+            assert len(_engine_findings(text)) == 1, mode
+
+    def test_unreadable_service_networks_are_flagged(self) -> None:
+        for service in (
+            "    networks: []\n",
+            "    networks: {}\n",
+            "    networks:\n",
+            "    networks: lo\n",
+            "    networks: [[lo]]\n",
+            "    networks: [1]\n",
+        ):
+            assert len(_on_network(_LOOPBACK, service=service)) == 1, service
+
+    def test_hook_and_job_units_are_flagged(self) -> None:
+        # ADR-040 units are other containers: where they attach was not part
+        # of the measurement, so only the service itself is answered for.
+        text = (
+            "services:\n  web:\n    image: nginx:1.27\n"
+            "    ports:\n      - 8080:80\n"
+            "    pre_start:\n      - image: busybox:1.38\n"
+            "        ports:\n          - 9090:90\n"
+            "jobs:\n  migrate:\n    image: busybox:1.38\n"
+            "    ports:\n      - 7070:70\n"
+            "networks:\n  default:\n" + _LOOPBACK
+        )
+        assert {f.service for f in _engine_findings(text)} == {
+            "web.pre_start[0]",
+            "jobs.migrate",
+        }
+
+    def test_job_is_not_answered_for_by_a_service_of_its_name(self) -> None:
+        rule = UnboundPortsRule()
+        data, lines = loads(
+            "services:\n  jobs.migrate:\n    image: nginx:1.27\n"
+            "jobs:\n  migrate:\n    image: busybox:1.38\n"
+            "    ports:\n      - 7070:70\n"
+            "networks:\n  default:\n" + _LOOPBACK,
+            use_env=False,
+        )
+        job = data["jobs"]["migrate"]
+        assert len(list(rule.check("jobs.migrate", job, data, lines))) == 1
+
+    def test_document_without_a_services_mapping(self) -> None:
+        rule = UnboundPortsRule()
+        config = {"ports": ["8080:80"]}
+        assert len(list(rule.check("web", config, {}, {}))) == 1
+
+    def test_remaining_findings_keep_their_message_and_severity(self) -> None:
+        (finding,) = _on_network(_LOOPBACK, port='"0.0.0.0:8080:80"')
+        (plain,) = _on_network("    {}\n", port='"0.0.0.0:8080:80"')
+        assert finding == plain
+        assert finding.severity is Severity.MEDIUM
+        assert finding.fix is not None
+        assert "Bind to localhost: 127.0.0.1:8080:80\n" in finding.fix
+
+    def test_fix_offers_no_edit_for_an_entry_that_is_not_a_finding(self) -> None:
+        from compose_lint.engine import run_rules
+        from compose_lint.fix import collect_edits
+
+        text = (
+            "services:\n  web:\n    image: nginx:1.27\n    networks: [lo]\n"
+            "    ports:\n"
+            "      - 8080:80\n"
+            "      - 0.0.0.0:8081:81\n"
+            "      - target: 82\n        published: 8082\n"
+            "networks:\n  lo:\n" + _LOOPBACK
+        )
+        data, lines = loads(text, use_env=False)
+        findings = [f for f in run_rules(data, lines) if f.rule_id == "CL-0005"]
+        assert [f.evidence for f in findings] == ["0.0.0.0:8081:81"]
+        result = collect_edits(findings, data, lines, text, only={"CL-0005"})
+        assert [(e.start_line, e.replacement) for e in result.edits] == [
+            (7, "127.0.0.1")
+        ]
+        fixed = apply_edits(text, result.edits)
+        assert "      - 8080:80\n" in fixed
+        assert "      - 127.0.0.1:8081:81\n" in fixed
+        assert "host_ip" not in fixed

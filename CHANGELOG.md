@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CL-0005 no longer flags a port that its network binds to loopback.** A
+  bridge network can set the default host address for published ports with
+  the `com.docker.network.bridge.host_binding_ipv4` driver option. CL-0005 read
+  the `ports:` entry only, so `"8080:80"` on a network that sets the option to
+  `127.0.0.1` was reported as bound to all interfaces while Docker bound it to
+  `127.0.0.1`. An entry with no host address is now not flagged when every
+  network the service attaches to is defined in the file and sets the option
+  to a literal IPv4 loopback address; a service with no `networks:` key is
+  read as attached to `default`. Still flagged: an entry that names a wildcard
+  address (`"0.0.0.0:8080:80"`), which overrides the option; a service that is
+  also on a network without the option, because the address then depends on
+  which network supplies the default gateway; an `external` network, whose
+  options are not in the file; a non-bridge `driver`; and a value that is not
+  an IPv4 loopback address, including a `${VAR}` with no default. Measured on
+  Docker Engine 29.10.2 with Compose 5.5.0, and re-checked in CI by a new
+  premise check. A variant file linted without the base file it is deployed
+  with shows only its own networks, so lint files the way they are deployed;
+  the rule page describes the limit. In the 11,111-file test corpus 11
+  findings on 10 services in 3 files are no longer reported, all in variant
+  files linted on their own, and no other finding changes (#1505).
+
 ## [1.12.1] - 2026-12-23
 
 ### Changed

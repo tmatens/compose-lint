@@ -1,0 +1,124 @@
+# CL-0005 and com.docker.network.bridge.host_binding_ipv4 (#1505). A port with
+# no host address binds to the network's default address, which this option
+# sets. Services named not_flagged_* publish on loopback only; flagged_* do not.
+x-loopback: &loopback
+  driver_opts:
+    com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+
+services:
+  not_flagged_short:
+    image: nginx:1.27-alpine
+    networks: [lo]
+    ports:
+      - "8080:80"
+      - "80"
+      - 8443:443/tcp
+  not_flagged_long:
+    image: nginx:1.27-alpine
+    networks:
+      lo:
+        aliases: [web]
+    ports:
+      - target: 80
+        published: 8080
+      - target: 81
+  not_flagged_every_network:
+    image: nginx:1.27-alpine
+    networks: [lo, lo_bridge, lo_defaulted, lo_merged]
+    ports:
+      - "8080:80"
+  flagged_explicit_address:
+    image: nginx:1.27-alpine
+    networks: [lo]
+    ports:
+      - "0.0.0.0:8080:80"
+      - "[::]:8081:81"
+      - "::82"
+      - target: 83
+        published: 8083
+        host_ip: "0.0.0.0"
+  flagged_mixed_networks:
+    image: nginx:1.27-alpine
+    networks: [lo, plain]
+    ports:
+      - "8080:80"
+  flagged_mixed_networks_mapping:
+    image: nginx:1.27-alpine
+    networks:
+      lo:
+        gw_priority: 1
+      plain: {}
+    ports:
+      - "8080:80"
+  flagged_lan_address:
+    image: nginx:1.27-alpine
+    networks: [lan]
+    ports:
+      - "8080:80"
+  flagged_unresolved:
+    image: nginx:1.27-alpine
+    networks: [unresolved]
+    ports:
+      - "8080:80"
+  flagged_ipv6_loopback:
+    image: nginx:1.27-alpine
+    networks: [v6]
+    ports:
+      - "8080:80"
+  flagged_external:
+    image: nginx:1.27-alpine
+    networks: [ext]
+    ports:
+      - "8080:80"
+  flagged_other_driver:
+    image: nginx:1.27-alpine
+    networks: [vlan]
+    ports:
+      - "8080:80"
+  flagged_undefined_network:
+    image: nginx:1.27-alpine
+    networks: [missing]
+    ports:
+      - "8080:80"
+  flagged_default_network:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+  flagged_network_mode:
+    image: nginx:1.27-alpine
+    network_mode: bridge
+    ports:
+      - "8080:80"
+
+networks:
+  lo:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+  lo_bridge:
+    driver: bridge
+    external: false
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: 127.0.0.2
+  lo_defaulted:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: ${BIND_ADDR:-127.0.0.1}
+  lo_merged:
+    <<: *loopback
+  plain: {}
+  lan:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "192.168.1.10"
+  unresolved:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: ${BIND_ADDR}
+  v6:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "::1"
+  ext:
+    external: true
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+  vlan:
+    driver: macvlan
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"

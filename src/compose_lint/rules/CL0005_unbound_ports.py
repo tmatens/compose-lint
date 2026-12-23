@@ -17,6 +17,7 @@ from compose_lint._yaml_edit import (
 )
 from compose_lint.models import Finding, FixRefusal, RuleMetadata, Severity, TextEdit
 from compose_lint.rules import BaseRule, register_rule
+from compose_lint.rules._bool import as_bool
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -159,6 +160,101 @@ def _is_wildcard_ip(value: str) -> bool:
     return False
 
 
+# The bridge driver's default host address for a published port that names
+# none (https://docs.docker.com/engine/network/drivers/bridge/#default-host-binding-address).
+# Set on a network, it is where `"8080:80"` binds for a container attached to
+# that network alone.
+_HOST_BINDING_OPT = "com.docker.network.bridge.host_binding_ipv4"
+
+
+def _binds_loopback_by_default(network: Any) -> bool:
+    """Whether a top-level ``networks:`` entry binds published ports to loopback.
+
+    True only when the definition in the file says so on its own: a bridge
+    network (an unset ``driver`` is bridge; the option belongs to that driver)
+    whose ``driver_opts`` set the host binding address to a literal IPv4
+    loopback address. An ``external`` network's options are not in the file,
+    and a ``${VAR}`` the parser left as written resolves to an address nobody
+    here can know, so neither counts. Nor does an IPv6 loopback value: the
+    option is the IPv4 one and that spelling was not measured.
+    """
+    if not isinstance(network, dict):
+        return False
+    if "external" in network and as_bool(network["external"]) is not False:
+        return False
+    driver = network.get("driver")
+    if driver is not None and driver != "bridge":
+        return False
+    driver_opts = network.get("driver_opts")
+    if not isinstance(driver_opts, dict):
+        return False
+    value = driver_opts.get(_HOST_BINDING_OPT)
+    if not isinstance(value, str):
+        return False
+    try:
+        return ipaddress.IPv4Address(value).is_loopback
+    except ValueError:
+        return False
+
+
+def _attached_networks(service_config: dict[str, Any]) -> list[str] | None:
+    """The project networks a service attaches to, or ``None`` if unreadable.
+
+    A service with no ``networks:`` key attaches to ``default``. Both forms of
+    the key are read, a list of names and a mapping keyed by name. ``None`` is
+    returned for a service that sets ``network_mode:`` (it is on no project
+    network) and for a ``networks:`` value that is empty or not one of the two
+    forms.
+    """
+    if "network_mode" in service_config:
+        return None
+    if "networks" not in service_config:
+        return ["default"]
+    networks = service_config["networks"]
+    if not isinstance(networks, (list, dict)) or not networks:
+        return None
+    names = list(networks)
+    if not all(isinstance(name, str) for name in names):
+        return None
+    return names
+
+
+def _default_bind_is_loopback(
+    service_name: str,
+    service_config: dict[str, Any],
+    global_config: dict[str, Any],
+) -> bool:
+    """Whether a port with no host address on this service binds to loopback.
+
+    Measured on Docker Engine 29.10.2 with Compose 5.5.0, default daemon
+    settings: a service on one network that sets ``host_binding_ipv4`` to
+    ``127.0.0.1`` publishes ``"8080:80"`` on ``127.0.0.1`` only, with no
+    ``[::]`` binding, and the port is unreachable from another host (#1505).
+
+    A service on several networks takes the address from the one that
+    supplies its default gateway, which ``gw_priority`` and then the networks'
+    real names decide. That is not modelled: every attached network has to
+    bind loopback, so the answer is the same whichever one is chosen. A
+    service on a loopback-bound network and an ordinary one stays flagged.
+
+    Only a service is answered for. A hook or a job (ADR-040) is a different
+    container whose network attachment was not part of the measurement, and
+    it shares no identity with an entry under ``services:``.
+    """
+    services = global_config.get("services")
+    if not isinstance(services, dict) or services.get(service_name) is not (
+        service_config
+    ):
+        return False
+    attached = _attached_networks(service_config)
+    if attached is None:
+        return False
+    networks = global_config.get("networks")
+    if not isinstance(networks, dict):
+        return False
+    return all(_binds_loopback_by_default(networks.get(name)) for name in attached)
+
+
 @register_rule
 class UnboundPortsRule(BaseRule):
     """Detects port mappings bound to all interfaces."""
@@ -189,14 +285,26 @@ class UnboundPortsRule(BaseRule):
         if not isinstance(ports, list):
             return
 
+        # An entry that names no host address takes the network's default,
+        # which the network can set to loopback (#1505). An entry that names
+        # one, wildcards included, overrides that default and is graded as
+        # written.
+        loopback_default = _default_bind_is_loopback(
+            service_name, service_config, global_config
+        )
+
         for i, port in enumerate(ports):
             if isinstance(port, dict):
+                if loopback_default and "host_ip" not in port:
+                    continue
                 yield from self._check_long_syntax(port, service_name, lines, i)
             else:
                 text = as_scalar_text(port)
                 if text is None:
                     continue  # a container is not a port spec
-                yield from self._check_short_syntax(text, service_name, lines, i)
+                yield from self._check_short_syntax(
+                    text, service_name, lines, i, loopback_default
+                )
 
     def _check_short_syntax(
         self,
@@ -204,12 +312,13 @@ class UnboundPortsRule(BaseRule):
         service_name: str,
         lines: dict[str, int],
         index: int,
+        loopback_default: bool = False,
     ) -> Iterator[Finding]:
         # A bare port with no colon is still published: Docker assigns an
         # ephemeral host port bound to all interfaces (issue #279 R1). Fire
         # with an ephemeral-port message; reject non-port junk via the pattern.
         if ":" not in port_str:
-            if _BARE_PORT_PATTERN.match(port_str):
+            if _BARE_PORT_PATTERN.match(port_str) and not loopback_default:
                 yield self._make_finding(
                     port_str, service_name, lines, index, bare=True
                 )
@@ -222,6 +331,8 @@ class UnboundPortsRule(BaseRule):
         # Fire when there's no bind address or it's a wildcard form.
         # Any other value (loopback, specific interface IP, hostname) is
         # treated as a real bind.
+        if ip is None and loopback_default:
+            return
         if ip is None or _is_wildcard_ip(ip):
             # Rebind only the host and container fields: prefixing the whole
             # string would suggest `127.0.0.1:0.0.0.0:8080:80`.
