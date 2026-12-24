@@ -126,10 +126,14 @@ def test_fixed_cves_are_listed_with_the_version_that_ships(tmp_path: Path) -> No
     assert "This release fixes 3 CVEs that affect the `1.2.3` image." in section
     # The lock is past glibc's fix (r38 against r34) and exactly at python's.
     assert _rows(section) == [
-        "| `glibc-2.44` | 2.44-r33 → 2.44-r38 | high "
-        "| `CVE-2026-0011`, `CVE-2026-0012` |",
-        "| `python-3.15` | 3.15.3_git20261211-r0 → 3.15.3_git20261218-r0 "
-        "| medium | `CVE-2026-0013` |",
+        (
+            "| `glibc-2.44` | 2.44-r33 → 2.44-r38 | high "
+            "| `CVE-2026-0011`, `CVE-2026-0012` |"
+        ),
+        (
+            "| `python-3.15` | 3.15.3_git20261211-r0 → 3.15.3_git20261218-r0 "
+            "| medium | `CVE-2026-0013` |"
+        ),
     ]
     assert "fixed: 3" in proc.stdout
 

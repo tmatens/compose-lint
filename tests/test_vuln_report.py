@@ -199,11 +199,15 @@ def test_image_results_are_grouped_by_source_package_and_fix(tmp_path: Path) -> 
     assert len(results) == 24
     rows = [line for line in body.splitlines() if line.startswith("| `")]
     assert rows == [
-        "| `glibc-2.44` | 2.44-r33 | 2.44-r34 | high "
-        "| `CVE-2026-0011`, `CVE-2026-0012` "
-        "| `glibc-2.44`, `glibc-2.44-locale-posix`, `ld-linux-2.44` |",
-        "| `python-3.15` | 3.15.3-r0 | 3.15.3-r1 | medium "
-        "| `CVE-2026-0013` | `python-3.15`, `python-3.15-base` |",
+        (
+            "| `glibc-2.44` | 2.44-r33 | 2.44-r34 | high "
+            "| `CVE-2026-0011`, `CVE-2026-0012` "
+            "| `glibc-2.44`, `glibc-2.44-locale-posix`, `ld-linux-2.44` |"
+        ),
+        (
+            "| `python-3.15` | 3.15.3-r0 | 3.15.3-r1 | medium "
+            "| `CVE-2026-0013` | `python-3.15`, `python-3.15-base` |"
+        ),
     ]
     # The count is CVEs, not results and not rows.
     assert "**3 fixable vulnerabilities**" in body
