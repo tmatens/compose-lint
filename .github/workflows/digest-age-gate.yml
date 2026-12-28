@@ -81,7 +81,9 @@ name: Age-gate gcr/ghcr digest PRs
 # the newest digest with its upload clock intact; that PR may wear
 # manual-merge for the hours until the rebase. The history is read from
 # force-push timeline events and the commits they name, never from a
-# comment the gate could have written: a comment is editable.
+# comment the gate could have written: a comment is editable. Once a
+# catch-up has merged, the gate says so on the Renovate PR it came from,
+# whichever job merged it; nothing reads that comment back.
 #
 # Hourly, so an aged PR merges within the hour instead of waiting up to a day
 # for the next run -- a day in which a newer digest can land and restart it.
@@ -315,7 +317,7 @@ jobs:
               if [[ "${reason}" == stalled:* ]]; then
                 posted=$(gh pr view "${n}" --json comments --jq '[.comments[].body | select(startswith("Age gate stalled:"))] | length' || echo 1)
                 if [ "${posted}" = "0" ]; then
-                  gh pr comment "${n}" --body "Age gate stalled: ${reason#stalled: }. Upstream keeps publishing newer digests and Renovate keeps moving this PR to the newest, so it has not aged ${MIN_AGE_HOURS}h on its own. The gate keeps waiting and merges it by itself in the first quiet ${MIN_AGE_HOURS}h upstream; nothing is needed from a person. Merging it by hand would ship a digest younger than the gate allows. See \`digest-age-gate.yml\`." \
+                  gh pr comment "${n}" --body "Age gate stalled: ${reason#stalled: }. Upstream keeps publishing newer digests and Renovate keeps moving this PR to the newest, so it has not aged ${MIN_AGE_HOURS}h on its own. The gate keeps waiting and merges it by itself in the first quiet ${MIN_AGE_HOURS}h upstream. Until then it may merge an earlier digest of this PR that has aged, through a separate catch-up PR, and comments here each time it does; nothing is needed from a person. Merging it by hand would ship a digest younger than the gate allows. See \`digest-age-gate.yml\`." \
                     || echo "::warning::could not comment on stalled #${n}"
                 fi
               fi
@@ -699,10 +701,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ steps.arm.outputs.result }}
           PR: ${{ steps.open.outputs.number }}
+          SOURCE: ${{ matrix.source }}
+          REF: ${{ matrix.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "- #${PR}: \`${RESULT}\`" >> "${GITHUB_STEP_SUMMARY}"
           case "${RESULT}" in
-            merged-direct) ;;
+            merged-direct)
+              # Only now: a comment posted before the merge would announce a
+              # catch-up that then failed.
+              digest="${REF##*@sha256:}"
+              gh pr comment "${SOURCE}" --body "Catch-up merged: #${PR} moved \`main\` to \`${digest:0:7}\`, which is an earlier digest of this PR that had aged ${MIN_AGE_HOURS}h. This PR stays open for its newer digest, which merges once it has aged in turn. See \`digest-age-gate.yml\` ([run](${RUN_URL}))." \
+                || echo "::warning::could not comment on #${SOURCE} that catch-up #${PR} merged" ;;
             armed|already-armed)
               # Same rule as the merge job: this gate never leaves a PR
               # armed. The select job decides on its next run.
@@ -770,10 +780,30 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ steps.arm.outputs.result }}
           PR: ${{ matrix.number }}
+          CLOCK: ${{ matrix.clock }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "- #${PR}: \`${RESULT}\`" >> "${GITHUB_STEP_SUMMARY}"
           case "${RESULT}" in
-            merged-direct) ;;
+            merged-direct)
+              # A catch-up an earlier run opened: say on the Renovate PR it
+              # came from that it merged, as the open-catchup job does. Its
+              # number is in the body that job wrote. A body can be edited,
+              # so comment only on an open renovate/* PR.
+              if [ "${CLOCK}" = "catch-up" ]; then
+                source=$(gh pr view "${PR}" --json body --jq '.body | capture("^Catch-up for #(?<n>[0-9]+) ").n' || true)
+                digest=$(gh pr view "${PR}" --json title --jq '.title | capture(" Docker digest to (?<d>[0-9a-f]+)$").d' || true)
+                state=""
+                if [ -n "${source}" ] && [ -n "${digest}" ]; then
+                  state=$(gh pr view "${source}" --json state,headRefName --jq 'select(.headRefName | startswith("renovate/")) | .state' || true)
+                fi
+                if [ "${state}" = "OPEN" ]; then
+                  gh pr comment "${source}" --body "Catch-up merged: #${PR} moved \`main\` to \`${digest}\`, which is an earlier digest of this PR that had aged ${MIN_AGE_HOURS}h. This PR stays open for its newer digest, which merges once it has aged in turn. See \`digest-age-gate.yml\` ([run](${RUN_URL}))." \
+                    || echo "::warning::could not comment on #${source} that catch-up #${PR} merged"
+                else
+                  echo "::warning::catch-up #${PR} merged, but its source PR could not be read or is not an open renovate/* PR; no comment left there"
+                fi
+              fi ;;
             armed|already-armed)
               # The PR was CLEAN at selection and is not any more (a check
               # re-run, say), so the action armed rather than merged. Arming
