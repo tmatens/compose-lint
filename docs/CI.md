@@ -889,7 +889,8 @@ head digest's age, and keeps waiting: Renovate keeps the PR current, so
 nothing is lost by waiting for a quiet week upstream, and the only thing a
 person could do instead is merge a digest younger than the gate allows. The
 comment is posted once per PR (the gate reads the PR's comments before
-posting), and the gate merges the PR by itself in the first quiet 72h. The
+posting), and the gate merges the PR by itself in the first quiet 72h, or
+merges an earlier digest of it through a catch-up PR (below) before then. The
 gate runs hourly rather than daily for the same reason: a daily run added
 up to a day to every wait, a day in which a newer digest could land and
 restart it. Hourly is the schedule asked for, not the one delivered:
@@ -975,10 +976,15 @@ digest of the same image has aged since (`merge-first` in the summary):
 moving it would restart its checks and merge nothing in that run, and a
 gate that runs about as often as upstream rebuilds would move it on every
 run and never merge. An open one that is not green is moved to the newest
-aged digest, and the job waits on that head as above. After a catch-up
-merges, Renovate's PR conflicts and rebases itself on Renovate's next
-run, keeping its upload clock; in the hours between, that PR may carry
-`manual-merge` for the conflict, which the gate removes once it is clean.
+aged digest, and the job waits on that head as above.
+
+Each catch-up that merges leaves a comment on the Renovate PR it came from,
+naming the catch-up PR and the digest `main` moved to, so that PR shows what
+has shipped while it waits. It is posted only after the merge, by whichever
+job merged it. After a catch-up merges, Renovate's PR conflicts and rebases
+itself on Renovate's next run, keeping its upload clock; in the hours
+between, that PR may carry `manual-merge` for the conflict, which the gate
+removes once it is clean.
 A dry run reports the candidate and opens nothing.
 
 Built to be deleted: if upstream Renovate gains a registry-agnostic
