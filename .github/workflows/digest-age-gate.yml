@@ -114,7 +114,7 @@ name: Age-gate gcr/ghcr digest PRs
 # permissions it uses and revoked when the job ends. Without the variable
 # the merge job skips with a warning and the PRs stay where they were: open,
 # labelled, waiting for a human. With it but no usable key the job fails.
-# A dry-run dispatch mints the same token (the check-app-token job), so the
+# A dry-run dispatch mints a token too (the check-app-token job), so the
 # app's setup can be tested without waiting for something to merge.
 #
 # Red, conflicting, draft or hand-touched PRs are left alone and get
@@ -848,8 +848,10 @@ jobs:
 
   # The jobs above mint the app token only when there is something to merge,
   # which can be days after a key was rotated or the action was bumped. This
-  # mints the same token on a dry-run dispatch and reads with it, so a wrong
-  # key, a missing permission or an app that is not installed shows then.
+  # mints a token on a dry-run dispatch and reads with it, so a wrong key, a
+  # missing permission or an app that is not installed shows then. It asks for
+  # every permission any workflow here asks the app for, so one dispatch
+  # covers them all.
   check-app-token:
     name: Check the app token (dry run)
     if: inputs.dry-run == true
@@ -866,6 +868,8 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          # publish.yml's pin bump needs this one; the gate does not.
+          permission-workflows: write
       - name: Report what the token can reach
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
