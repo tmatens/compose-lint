@@ -522,18 +522,46 @@ Store as the `MARKETPLACE_SMOKE_PAT` repo secret. Classic PATs with
 the `repo` + `workflow` scopes also work, but fine-grained is easier
 to revoke and audit.
 
+### Provisioning the automation app
+
+`digest-age-gate.yml` acts as a GitHub App owned by the maintainer's account
+instead of using `MARKETPLACE_SMOKE_PAT`. Its comments and merges are then
+the app's own, and a job's token expires within the hour and is revoked when
+the job ends. The other workflows still use the PAT.
+
+- Register the app under **Settings → Developer settings → GitHub Apps**,
+  with the webhook off and installation limited to the owning account.
+- Repository permissions: **Contents** and **Pull requests**, read and
+  write. **Workflows**, read and write, is needed only once
+  `bump-marketplace-smoke-pin` moves to the app; the age gate never asks for
+  it. No account permissions.
+- Install it on this repository only.
+- Store the client ID as the repository **variable**
+  `AUTOMATION_APP_CLIENT_ID`, and a generated private key (the whole `.pem`,
+  with its BEGIN and END lines) as the repository **secret**
+  `AUTOMATION_APP_PRIVATE_KEY`.
+- Test it with a dry-run dispatch of `digest-age-gate.yml`: the
+  `check-app-token` job fails if the key, the permissions or the
+  installation is wrong.
+
+The key does not expire. To rotate it, generate a second key, replace the
+secret, run the test, then delete the old key in the app's settings.
+
 ### Who can release without the signature check
 
 `verify-tag` runs inside `publish.yml`, and a tag push runs `publish.yml`
 from the tagged commit. A tag at a commit whose own `publish.yml` no
 longer calls `verify-tag` or `release-gate` publishes without either.
 Pushing that tag takes a credential that can push both tags and workflow
-files to this repository. Three hold that today:
+files to this repository. These hold that today:
 
 - the maintainer's own account;
 - `MARKETPLACE_SMOKE_PAT`, because of its **Workflows** permission, which
   only `bump-marketplace-smoke-pin` needs (it rewrites
   `marketplace-smoke.yml`);
+- the automation app's private key, if the app was granted **Workflows**
+  (the tokens `digest-age-gate.yml` mints leave it out, but the key can mint
+  one with it);
 - the Renovate app, which needs workflow write to update actions.
 
 A workflow's `GITHUB_TOKEN` is not on the list: a tag it pushes starts no
@@ -930,11 +958,15 @@ is "clean", so the merge is immediate and the action reports
 action arm instead, the gate disarms it again: GitHub keeps auto-merge
 armed across a collaborator's pushes, so an armed PR would merge whatever
 digest Renovate pushed next, unaged. It merges with
-`MARKETPLACE_SMOKE_PAT` so the push to `main` triggers main's push
-workflows as a human merge would; without the secret the merge job skips
-with a warning and the PRs wait. Each merge leaves a comment on the PR
+a token of the repository's [automation app](#provisioning-the-automation-app),
+so the push to `main` triggers main's push workflows as a human merge would,
+and the catch-up PRs, merges and merge comments come from the app rather
+than from a person. Without the app's client ID the merge job skips with a
+warning and the PRs wait. Each merge leaves a comment on the PR
 saying why it was eligible. A manual dispatch is a **dry run by default**
-(the summary table, no merge); untick the box to merge from a dispatch.
+(the summary table, no merge); untick the box to merge from a dispatch. The
+dry run also mints the app token and lists the repositories it reaches, which
+is how to test the app after a key rotation.
 
 **Catch-up merges ([#1152]).** A PR waiting on age may already have
 pinned a digest that has aged: Renovate force-pushes the branch to the
@@ -954,8 +986,8 @@ events and the commits they name, never from a comment the gate could
 have written.
 
 The `open-catchup` job then opens one PR per image on `age-gate/<image>`,
-authored by `github-actions[bot]`, labelled `age-gated`, with the same PAT
-the merge uses so `ci-ok` runs on it; its body records the source PR, the
+its commit by `github-actions[bot]`, labelled `age-gated`, with the same app
+token the merge uses so `ci-ok` runs on it; its body records the source PR, the
 clock and the age the selection saw. The same job then waits, up to 20
 minutes, for every check on the head it pushed and merges the PR pinned
 to that head, applying the test the selection applies to any PR (`ci-ok`
@@ -1061,7 +1093,7 @@ for a person by accident.
 
 Automerge still has two gates on top of a green `ci-ok`: the release must
 have aged (`minimumReleaseAge`, three days by default and seven for a major
-or for the two release actions no PR can run; `renovate/stability-days`
+or for the three actions no PR runs; `renovate/stability-days`
 stays pending until then), and Renovate merges it itself rather than arming
 GitHub auto-merge, so the age check cannot be skipped. A red PR never
 merges. Security PRs open immediately, ungrouped and unaged, and then
@@ -1073,13 +1105,15 @@ pulled within days of going public, and a hash-locked install pins whatever
 release was current. Seven for a major because its first week is when early
 adopters find the regressions and the x.0.1 lands, so the PR then usually
 proposes the version people actually run. Seven for the two publish-only
-actions because there the age is the only review there is.
+actions and the app-token action because there the age is the only review
+there is.
 
 | Update | Outcome | Why |
 | --- | --- | --- |
 | Everything not listed below: patches, minors, digests, pins, lock maintenance, action inputs, the Compose, actionlint and hadolint pins, Docker Hub digests and tag moves, the demo toolchain lock | Automerge after 3 days | The PR runs it. The full suite installs the locks; the bumped action runs in the PR's own workflows; `release-actions-smoke` runs the three release-only actions that can run without publishing, the Scout action, and an image build with the SBOM scanner image; every copy of their pins moves in one PR, so the release's copy is the one exercised; each downloaded binary runs over what it lints or grades; `dockerfile-digests`, `docker-smoke` and `rule-premises` run the images; `megalinter-plugin` runs the MegaLinter image; `demo-lock` installs the demo toolchain. A busybox or python release line whose error wordings changed goes red in `rule-premises`, which asserts them verbatim |
 | Majors of anything except `pyyaml` | Automerge after 7 days | Same review as a minor, plus `suite-size`, which fails a bump that passes by collecting fewer tests. The extra days let the x.0.1 land first |
 | Minors of `attest-build-provenance` and `gh-action-pypi-publish` | Automerge after 7 days | Neither has a run that does not publish, so the age is the only review. A bad minor fails the release run before the release-gate approval and is recovered by re-running; a compromised one is what the SHA pin and the age are for |
+| `actions/create-github-app-token`, any version | Automerge after 7 days | It is handed the automation app's private key, so no PR runs it: that would give the key to a version nothing had vetted. The age is the only review. A broken version fails `digest-age-gate.yml`'s next merge, which opens an issue and merges nothing; a dry-run dispatch tests it at once |
 | gcr.io / ghcr.io digests (oss-fuzz builder, vhs) | `age-gated`, merged by `digest-age-gate.yml` | Same review as a Docker Hub digest, but those registries give Renovate no timestamp; the gate waits 72h from the registry's upload time or first sight instead (see [`digest-age-gate.yml`](#digest-age-gateyml)) |
 | `pyyaml` majors | `manual-merge` | `pyproject.toml` allows `>=6.0.2,<7` for every user of the wheel; a major crosses that ceiling and is a compose-lint MAJOR after 1.0, a release decision rather than a bump. Minors move only the locks and merge themselves |
 | The demo `compose-lint` pin (`scripts/demo/`) | Disabled | It records which release the committed GIF was rendered on; it moves only when the demos are re-recorded, by `marketplace-smoke.yml`'s `rerecord-demos` job after a release that changed their output, or by hand ([`RELEASING.md`](RELEASING.md)) |

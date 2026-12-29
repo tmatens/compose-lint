@@ -21,7 +21,7 @@ description: >
   release that has already shipped. The caller reads `result` for its own
   step-summary wording.
 
-  PAT-only by design. The default Actions token could arm where the caller
+  PAT or app token only, by design. The default Actions token could arm where the caller
   holds `contents: write`, but the merge then lands on behalf of
   github-actions[bot] and GitHub's recursion guard suppresses main's push
   workflows -- no post-merge CI pass, no docs deploy, no post-merge smoke.
@@ -35,7 +35,8 @@ inputs:
     required: true
   token:
     description: >
-      A PAT with contents and pull-requests write on this repository. Empty
+      A PAT or a GitHub App installation token with contents and
+      pull-requests write on this repository. Empty
       skips the arm with a warning (`result: skipped-no-token`); do not pass
       `github.token` here, see above.
     required: false
@@ -85,7 +86,7 @@ runs:
         fi
         if [ -z "${GH_TOKEN}" ]; then
           result=skipped-no-token
-          echo "::warning::No PAT configured -- auto-merge not armed on ${PR} (a GITHUB_TOKEN-armed merge would skip main's push workflows). ${NOTE}"
+          echo "::warning::No token configured -- auto-merge not armed on ${PR} (a GITHUB_TOKEN-armed merge would skip main's push workflows). ${NOTE}"
         elif [ "$(gh pr view "${PR}" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
           result=already-armed
           echo "Auto-merge is already armed on ${PR} (an earlier run); nothing to do."

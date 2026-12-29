@@ -105,6 +105,13 @@
       "groupName": "github-actions-release"
     },
     {
+      "description": "actions/create-github-app-token waits seven days, patches included, in a group of its own. It is handed the GitHub App's private key, and no PR run exercises it: doing so would give that key to the version the PR proposes before anything else had vetted it. So the age is the only review, as for the two publish-only actions below, and a patch gets the same wait because a compromised release would most likely be one. A version that is merely broken fails digest-age-gate.yml's scheduled run, which opens an issue and merges nothing; a dry-run dispatch of that workflow tests one at once (its check-app-token job). Its own group because Renovate automerges a group only when every update in it is eligible, so in github-actions it would hold the weekly batch for four extra days.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/create-github-app-token"],
+      "groupName": "github-app-token",
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Every copy of the pin of each action ci.yml's release-actions-smoke job runs (gh-action-sigstore-python, sbom-action, cosign-installer and scout-action) moves in one PR, so the PR that moves publish.yml's copy runs the new version in release-actions-smoke. In the github-actions and github-actions-release groups the copies moved in separate PRs, and the one moving publish.yml's copy merged on a CI run that never used it: that is how a scout-action bump reached the 1.8.0 release untested and failed it after TestPyPI had taken the version. The update policy is unchanged: these merge under the defaults, because their PR runs them. tests/test_release_layer.py fails if two copies differ.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["sigstore/gh-action-sigstore-python", "anchore/sbom-action", "sigstore/cosign-installer", "docker/scout-action"],
