@@ -453,19 +453,20 @@ the build-time one is not.
 The `bump-marketplace-smoke-pin` job opens a post-release PR updating
 `marketplace-smoke.yml` to the SHA the tag pointed at. `GITHUB_TOKEN`
 can't push commits that modify `.github/workflows/*`, so this job
-uses a repo-scoped PAT stored in the `MARKETPLACE_SMOKE_PAT` secret.
-The job preflights that secret and fails early if it's unset. The PR is
-also *authored* with that PAT (not `GITHUB_TOKEN`): a `GITHUB_TOKEN`-
+acts as the automation app ([setup](#provisioning-the-automation-app)).
+It mints the app's token first and fails there if the app is not
+configured or lacks **Workflows** write. The PR is
+also *authored* by the app (not `GITHUB_TOKEN`): a `GITHUB_TOKEN`-
 authored PR does not trigger `pull_request`/`push` workflows (GitHub's
 recursion guard), so it would land with zero checks and sit blocked
-until someone closed and reopened it. Authoring it as the PAT user makes
+until someone closed and reopened it. Authoring it as the app makes
 the required checks run automatically.
 
 The job then arms **auto-merge** on that PR, so it lands on its own once
 `ci-ok` is green. The arm is the shared `.github/actions/arm-auto-merge`
 composite, one definition for every bot-authored PR this repository opens
 (this job, `release-prep.yml`, `forgejo-smoke.yml`; three hand-copies had
-drifted, [#1057]). Given a PR and a PAT it reports one `result`: `armed`;
+drifted, [#1057]). Given a PR and an app token it reports one `result`: `armed`;
 `already-armed` (a re-run); `merged-direct`, when every required check had
 already finished — GitHub refuses to arm a PR in that "clean" state, so
 `gh pr merge --auto` merges it on the spot instead (and the explicit direct
@@ -506,43 +507,32 @@ of `Process completed with exit code 1`.
 [#612]: https://github.com/tmatens/compose-lint/issues/612
 [#1057]: https://github.com/tmatens/compose-lint/issues/1057
 
-### Provisioning `MARKETPLACE_SMOKE_PAT`
-
-Create a **fine-grained personal access token**:
-
-- Scope: this repository only
-- Permissions:
-  - **Contents:** Read and write
-  - **Workflows:** Read and write
-  - **Pull requests:** Read and write
-- Expiration: whatever your rotation policy allows; Renovate won't
-  prompt you, so a calendar reminder helps
-
-Store as the `MARKETPLACE_SMOKE_PAT` repo secret. Classic PATs with
-the `repo` + `workflow` scopes also work, but fine-grained is easier
-to revoke and audit.
-
 ### Provisioning the automation app
 
-`digest-age-gate.yml` acts as a GitHub App owned by the maintainer's account
-instead of using `MARKETPLACE_SMOKE_PAT`. Its comments and merges are then
-the app's own, and a job's token expires within the hour and is revoked when
-the job ends. The other workflows still use the PAT.
+Every workflow that opens or merges a pull request does it as a GitHub App
+owned by the maintainer's account: `digest-age-gate.yml`,
+`wolfi-lock-refresh.yml`, `forgejo-smoke-bump.yml`, `forgejo-smoke.yml`,
+`release-prep.yml`, `marketplace-smoke.yml` and `publish.yml`. The pull
+requests and merges are then the app's own rather than a person's, their
+checks run (`GITHUB_TOKEN`'s would not), and each job's token carries only
+the permissions that job needs, expires within the hour and is revoked when
+the job ends.
 
 - Register the app under **Settings → Developer settings → GitHub Apps**,
   with the webhook off and installation limited to the owning account.
-- Repository permissions: **Contents** and **Pull requests**, read and
-  write. **Workflows**, read and write, is needed only once
-  `bump-marketplace-smoke-pin` moves to the app; the age gate never asks for
-  it. No account permissions.
+- Repository permissions: **Contents**, **Pull requests** and **Workflows**,
+  read and write. Only `bump-marketplace-smoke-pin` needs **Workflows**; no
+  other job that opens or merges a pull request asks for it. No account
+  permissions.
 - Install it on this repository only.
 - Store the client ID as the repository **variable**
   `AUTOMATION_APP_CLIENT_ID`, and a generated private key (the whole `.pem`,
   with its BEGIN and END lines) as the repository **secret**
   `AUTOMATION_APP_PRIVATE_KEY`.
 - Test it with a dry-run dispatch of `digest-age-gate.yml`: the
-  `check-app-token` job fails if the key, the permissions or the
-  installation is wrong.
+  `check-app-token` job asks for all three permissions and fails if the
+  key, the permissions or the installation is wrong. Run it after any change
+  to the app, before the next release.
 
 The key does not expire. To rotate it, generate a second key, replace the
 secret, run the test, then delete the old key in the app's settings.
@@ -556,12 +546,10 @@ Pushing that tag takes a credential that can push both tags and workflow
 files to this repository. These hold that today:
 
 - the maintainer's own account;
-- `MARKETPLACE_SMOKE_PAT`, because of its **Workflows** permission, which
-  only `bump-marketplace-smoke-pin` needs (it rewrites
-  `marketplace-smoke.yml`);
-- the automation app's private key, if the app was granted **Workflows**
-  (the tokens `digest-age-gate.yml` mints leave it out, but the key can mint
-  one with it);
+- the automation app's private key, because of the app's **Workflows**
+  permission, which only `bump-marketplace-smoke-pin` needs (it rewrites
+  `marketplace-smoke.yml`). The tokens the other jobs mint leave it out, but
+  the key can mint one with it;
 - the Renovate app, which needs workflow write to update actions.
 
 A workflow's `GITHUB_TOKEN` is not on the list: a tag it pushes starts no
@@ -570,11 +558,11 @@ workflow.
 The `pypi`, `testpypi` and `dockerhub` environments have no required
 reviewer, so nothing outside the tagged tree stops such a run. That is a
 deliberate choice for a single-maintainer project. A second approval
-would come from the same person, and the token only runs in jobs on
+would come from the same person, and the key is only used in jobs on
 reviewed code from `main` or a signed tag, with every action SHA-pinned.
-Revisit it if the token spreads to more workflows, if a second
+Revisit it if the key spreads to more workflows, if a second
 maintainer joins, or when the release flow is next reworked. Moving the
-smoke pin bump to Renovate would let the token drop its Workflows
+smoke pin bump to Renovate would let the app drop its Workflows
 permission.
 
 ---
@@ -599,20 +587,20 @@ The merge gates nothing irreversible: the signed tag is still pushed by
 hand afterwards, and the `release` environment approval during `publish.yml`
 is the control. Auto-merge needs **Allow auto-merge** enabled on the
 repository; without it the action warns and the PR waits for a manual merge,
-which is deliberately not a job failure. The arm is PAT-only: on the
+which is deliberately not a job failure. The arm takes the app token only: on the
 `GITHUB_TOKEN` fallback the token input is empty and the arm is skipped with
 a warning, because a merge armed
 by the default token lands on behalf of github-actions[bot] and the
 recursion guard then suppresses main's push workflows — no post-merge CI
 pass, no docs deploy — for a release commit.
 
-Like the marketplace-pin job, this PR is authored with the
-`MARKETPLACE_SMOKE_PAT` secret so its checks run automatically. Unlike
-that job it falls back to `GITHUB_TOKEN` when the secret is absent
+Like the marketplace-pin job, this PR is authored by the automation app
+so its checks run automatically. Unlike
+that job it falls back to `GITHUB_TOKEN` when the app is not configured
 (release-prep touches no `.github/workflows/*` file, so the token still
 works) — but the fallback PR lands check-less and needs a manual
-close+reopen, so keep the secret configured. `forgejo-smoke-bump.yml`
-uses the secret the same way, with the same fallback.
+close+reopen, so keep the app configured. `forgejo-smoke-bump.yml` and
+`wolfi-lock-refresh.yml` use the app the same way, with the same fallback.
 
 The signed annotated tag is **not** created here. Tag creation stays
 manual because (a) `GITHUB_TOKEN`-created tags don't trigger downstream
@@ -857,8 +845,8 @@ already-mergeable PR ("clean status"); the shared `arm-auto-merge` action
 then merges directly, which is only permitted because the required checks
 have already passed. Arming runs in its own job (`arm-bump-automerge`,
 holding only the `contents: read` that fetching a `$/` action takes, and no
-checkout) so the PAT never shares a runner with the PR head's code, and it
-is PAT-only: without `MARKETPLACE_SMOKE_PAT` the action skips with a warning
+checkout) so the token never shares a runner with the PR head's code, and it
+takes the app token only: without the app the action skips with a warning
 rather than falling back to `GITHUB_TOKEN`, whose
 merge would push `main` without triggering the post-merge smoke. A red run
 never arms auto-merge and stays open for a human. The PR carries the
@@ -866,8 +854,8 @@ never arms auto-merge and stays open for a human. The PR carries the
 same "what needs me" query as the non-automerge Renovate PRs until it either
 auto-merges away or a human handles the red.
 
-The PR is authored with `MARKETPLACE_SMOKE_PAT` (see below) so its checks
-run; without the secret it falls back to `GITHUB_TOKEN` and lands
+The PR is authored by the automation app so its checks
+run; without the app it falls back to `GITHUB_TOKEN` and lands
 check-less, like `release-prep.yml`.
 
 [#746]: https://github.com/tmatens/compose-lint/issues/746

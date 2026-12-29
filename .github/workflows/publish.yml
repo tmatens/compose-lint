@@ -1177,28 +1177,30 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      # Fail fast with a clear message if the PAT isn't configured.
       # GITHUB_TOKEN cannot push commits that modify .github/workflows/*
       # (that scope is deliberately withheld to prevent an action from
-      # self-modifying its own triggers), so this job needs a PAT with
-      # the `workflow` scope. Without the secret, the checkout below
-      # would still succeed but `git push` would fail halfway through
-      # the job — catch it here instead.
-      - name: Preflight — MARKETPLACE_SMOKE_PAT must be configured
-        env:
-          PAT: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
-        run: |
-          if [ -z "${PAT}" ]; then
-            echo "::error::MARKETPLACE_SMOKE_PAT secret is not configured. See docs/CI.md > bump-marketplace-smoke-pin for PAT scopes."
-            exit 1
-          fi
+      # self-modifying its own triggers), so this job acts as the automation
+      # app, and is the only one that needs `workflows: write` from it. No
+      # fallback: an app that is missing, or lacks that permission, fails
+      # here rather than at `git push` halfway through the job. A dry-run
+      # dispatch of digest-age-gate.yml tests the same grant before a release.
+      # Setup is docs/CI.md > "Provisioning the automation app".
+      - name: Mint the app token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
-          # Use a PAT so `git push` can include workflow-file changes.
-          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          # Use the app token so `git push` can include workflow-file changes.
+          token: ${{ steps.app.outputs.token }}
       - name: Resolve release SHA from tag
         id: sha
         env:
@@ -1252,13 +1254,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           SHA: ${{ steps.sha.outputs.sha }}
-          # Open the PR with the PAT (not GITHUB_TOKEN): a GITHUB_TOKEN-authored
+          # Open the PR as the app (not GITHUB_TOKEN): a GITHUB_TOKEN-authored
           # PR does not trigger pull_request/push workflows (GitHub's recursion
           # guard), so the PR would land with zero checks and sit blocked until a
-          # human closed+reopened it (#342). The PAT is already required by this
-          # job for the workflow-file push above, so this reuses it — no new
-          # secret. Its user authors the PR, so the required checks run.
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          # human closed+reopened it (#342).
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           version="${TAG#v}"
           branch="chore/marketplace-smoke-${version}"
@@ -1308,7 +1308,7 @@ jobs:
       # The action never fails the job. The release has shipped by now; a
       # red X here would say something is wrong with the release when the
       # only thing wrong is that a follow-up PR needs a manual click. Its
-      # warning and the step summary below say which. The PAT is the one
+      # warning and the step summary below say which. The app token is
       # already required by this job, so the token input is never empty here.
       - name: Arm auto-merge on the pin PR
         id: arm
@@ -1316,7 +1316,7 @@ jobs:
         uses: $/.github/actions/arm-auto-merge
         with:
           pull-request: ${{ steps.pr.outputs.number }}
-          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          token: ${{ steps.app.outputs.token }}
           note: Merge the pin PR by hand to trigger the post-release smoke.
 
       - name: Step summary

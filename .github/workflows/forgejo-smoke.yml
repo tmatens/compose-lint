@@ -69,9 +69,9 @@ jobs:
   # runs and a broken bump stays open for a human.
   #
   # A separate job, not a step after the smoke: the smoke executes the PR
-  # head's code (scripts/forgejo_smoke.py), and a job boundary keeps the PAT
+  # head's code (scripts/forgejo_smoke.py), and a job boundary keeps the token
   # off the runner that ran it -- this job checks out nothing and runs no
-  # repo code, so the secret never coexists with head code.
+  # repo code, so the app's key never coexists with head code.
   #
   # `--auto`, not a direct merge: GitHub still waits for the required `ci-ok`
   # check before landing it, so this does not route around the required path;
@@ -88,11 +88,11 @@ jobs:
   # only a same-repo branch, never a fork. Any other PR touching the harness
   # paths is left alone.
   #
-  # PAT-only, no github.token fallback: a merge armed by the default Actions
-  # token produces a push to main that triggers no push workflows (GitHub's
+  # App token only, no github.token fallback: a merge armed by the default
+  # Actions token produces a push to main that triggers no push workflows (GitHub's
   # recursion guard), which would skip the post-merge Forgejo smoke on main
   # -- and with this job's read-only permissions the default token could not
-  # arm anyway. Without the secret the action skips with a warning and the
+  # arm anyway. Without the app the action skips with a warning and the
   # bump PR needs a hand-merge, the pre-automerge behavior.
   #
   # The arm itself (already-armed no-op, --auto, clean-status direct merge)
@@ -111,14 +111,24 @@ jobs:
     timeout-minutes: 3
     permissions:
       # Only what fetching the `$/` self-repository action takes, the same
-      # grant every other consumer of one holds. No checkout: the PAT never
+      # grant every other consumer of one holds. No checkout: the token never
       # shares a runner with the PR head's code.
       contents: read
     steps:
+      - name: Mint the app token
+        id: app
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - uses: $/.github/actions/arm-auto-merge
         with:
           pull-request: ${{ github.event.pull_request.number }}
-          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          token: ${{ steps.app.outputs.token }}
           note: Merge the bump PR by hand once ci-ok is green.
 
   # Scheduled runs have no PR to go red on. Without this the only signal
