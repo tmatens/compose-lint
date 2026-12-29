@@ -59,14 +59,14 @@ name: Age-gate gcr/ghcr digest PRs
 # after the last change to that image on main (one catch-up per image per
 # age window, so a daily rebuild upstream does not mean a daily merge
 # here). The open-catchup job then opens one PR per image on
-# age-gate/<image>, authored by github-actions[bot] and labelled age-gated,
-# with the same PAT the merge uses so ci-ok runs on it, waits in the same
-# job for every check on the head it pushed, and merges it pinned to that
-# head once they are green. Opening and merging in one run is deliberate:
+# age-gate/<image>, committed by github-actions[bot] and labelled age-gated,
+# with the same app token the merge uses so ci-ok runs on it, waits in the
+# same job for every check on the head it pushed, and merges it pinned to
+# that head once they are green. Opening and merging in one run is deliberate:
 # a catch-up left for the next scheduled run waits for however late that
 # run is (see "Hourly" below), and by then a newer digest may have aged.
-# One the job could not merge (a check still running when it gave up, no
-# PAT) stays open and the gate selects it like any other PR, aged by
+# One the job could not merge (a check still running when it gave up)
+# stays open and the gate selects it like any other PR, aged by
 # construction (its body records the clock and age the selection saw; a
 # commit by anyone else refuses it). An open catch-up that is green merges
 # as it stands, even when a newer digest of the same image has aged since:
@@ -104,11 +104,18 @@ name: Age-gate gcr/ghcr digest PRs
 # the merge rather than ship unreviewed content. If the PR has stopped being
 # clean in that window the action arms auto-merge instead, and the step
 # after it disarms: an armed PR would merge whatever Renovate pushes next,
-# unaged. Merged with MARKETPLACE_SMOKE_PAT, not the default token, so the
-# push to main triggers main's push workflows (CI, docs, scout) as a human
-# merge would -- a github-actions[bot] merge would not (recursion guard).
-# Without the secret the merge job skips with a warning and the PRs stay
-# where they were: open, labelled, waiting for a human.
+# unaged. Merged with a token of the repository's own GitHub App, not the
+# default token, so the push to main triggers main's push workflows (CI,
+# docs, scout) as a human merge would -- a github-actions[bot] merge would
+# not (recursion guard). The app also authors the catch-up PRs and the merge
+# comments, so nothing the gate does is attributed to a person. Each job
+# mints its own token (AUTOMATION_APP_CLIENT_ID variable,
+# AUTOMATION_APP_PRIVATE_KEY secret; docs/CI.md), limited to the two
+# permissions it uses and revoked when the job ends. Without the variable
+# the merge job skips with a warning and the PRs stay where they were: open,
+# labelled, waiting for a human. With it but no usable key the job fails.
+# A dry-run dispatch mints the same token (the check-app-token job), so the
+# app's setup can be tested without waiting for something to merge.
 #
 # Red, conflicting, draft or hand-touched PRs are left alone and get
 # `manual-merge` added (removed again once the PR is clean), so the "what
@@ -547,8 +554,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       # Reads main for the commit, and fetches the `$/` self-repository
-      # action. The push, the PR and the merge all use the PAT.
+      # action. The push, the PR and the merge all use the app token.
       contents: read
+      # The wait step reads the PR's checks with the default token, as the
+      # select job does: the app token carries no permission to read checks.
+      pull-requests: read
     strategy:
       max-parallel: 1
       fail-fast: false
@@ -559,10 +569,19 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Mint the app token
+        id: app
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Open or update the catch-up PR
         id: open
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SOURCE: ${{ matrix.source }}
           IMAGE: ${{ matrix.image }}
@@ -575,7 +594,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN}" ]; then
-            echo "::warning::MARKETPLACE_SMOKE_PAT is not configured -- no catch-up PR is opened (a GITHUB_TOKEN PR would get no CI)."
+            echo "::warning::AUTOMATION_APP_CLIENT_ID is not configured -- no catch-up PR is opened (a GITHUB_TOKEN PR would get no CI)."
             exit 0
           fi
           # The matrix values came from the selection, which admits only a
@@ -627,7 +646,7 @@ jobs:
         id: wait
         if: steps.open.outputs.number != ''
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.open.outputs.number }}
           HEAD: ${{ steps.open.outputs.head }}
@@ -677,7 +696,7 @@ jobs:
       - name: Leave the audit trail on the PR
         if: steps.wait.outputs.state == 'green'
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.open.outputs.number }}
           HEAD: ${{ steps.open.outputs.head }}
@@ -691,13 +710,13 @@ jobs:
         uses: $/.github/actions/arm-auto-merge
         with:
           pull-request: ${{ steps.open.outputs.number }}
-          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          token: ${{ steps.app.outputs.token }}
           expected-head: ${{ steps.open.outputs.head }}
           note: It is the age gate's catch-up PR; merge it by hand or wait for the next run.
       - name: Record the outcome (and disarm if it only armed)
         if: steps.wait.outputs.state == 'green'
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ steps.arm.outputs.result }}
           PR: ${{ steps.open.outputs.number }}
@@ -743,9 +762,18 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.eligible) }}
     steps:
+      - name: Mint the app token
+        id: app
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Leave the audit trail on the PR
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ matrix.number }}
           HEAD: ${{ matrix.head }}
@@ -754,7 +782,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN}" ]; then
-            echo "::warning::MARKETPLACE_SMOKE_PAT is not configured -- #${PR} is eligible but is left for a human (a GITHUB_TOKEN merge would skip main's push workflows)."
+            echo "::warning::AUTOMATION_APP_CLIENT_ID is not configured -- #${PR} is eligible but is left for a human (a GITHUB_TOKEN merge would skip main's push workflows)."
             exit 0
           fi
           if [ "${CLOCK}" = "catch-up" ]; then
@@ -771,12 +799,12 @@ jobs:
         uses: $/.github/actions/arm-auto-merge
         with:
           pull-request: ${{ matrix.number }}
-          token: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          token: ${{ steps.app.outputs.token }}
           expected-head: ${{ matrix.head }}
           note: It is eligible for the age gate; merge it by hand or wait for the next hourly run.
       - name: Record the outcome (and disarm if it only armed)
         env:
-          GH_TOKEN: ${{ secrets.MARKETPLACE_SMOKE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ steps.arm.outputs.result }}
           PR: ${{ matrix.number }}
@@ -817,6 +845,39 @@ jobs:
             *)
               echo "::warning::#${PR} did not merge (${RESULT}); it stays open, age-gated, and is re-evaluated on the next hourly run." ;;
           esac
+
+  # The jobs above mint the app token only when there is something to merge,
+  # which can be days after a key was rotated or the action was bumped. This
+  # mints the same token on a dry-run dispatch and reads with it, so a wrong
+  # key, a missing permission or an app that is not installed shows then.
+  check-app-token:
+    name: Check the app token (dry run)
+    if: inputs.dry-run == true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Mint the app token
+        id: app
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Report what the token can reach
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP: ${{ steps.app.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::warning::AUTOMATION_APP_CLIENT_ID is not configured -- the gate would merge nothing."
+            exit 0
+          fi
+          repos=$(gh api installation/repositories --jq '[.repositories[].full_name] | join(", ")')
+          echo "The gate acts as \`${APP}[bot]\`; this token reaches: ${repos}" | tee -a "${GITHUB_STEP_SUMMARY}"
 
   # Scheduled runs have no PR to go red on. Without this the only signal
   # for a broken gate is an email to the workflow author -- and a silently

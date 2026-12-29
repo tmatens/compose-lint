@@ -105,6 +105,12 @@
       "groupName": "github-actions-release"
     },
     {
+      "description": "actions/create-github-app-token gets a group of its own, because its minors wait seven days (the rule for actions no PR runs, below) and Renovate automerges a group only when every update in it is eligible: in github-actions a fresh minor would hold the weekly batch for four extra days.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/create-github-app-token"],
+      "groupName": "github-app-token"
+    },
+    {
       "description": "Every copy of the pin of each action ci.yml's release-actions-smoke job runs (gh-action-sigstore-python, sbom-action, cosign-installer and scout-action) moves in one PR, so the PR that moves publish.yml's copy runs the new version in release-actions-smoke. In the github-actions and github-actions-release groups the copies moved in separate PRs, and the one moving publish.yml's copy merged on a CI run that never used it: that is how a scout-action bump reached the 1.8.0 release untested and failed it after TestPyPI had taken the version. The update policy is unchanged: these merge under the defaults, because their PR runs them. tests/test_release_layer.py fails if two copies differ.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["sigstore/gh-action-sigstore-python", "anchore/sbom-action", "sigstore/cosign-installer", "docker/scout-action"],
@@ -154,9 +160,9 @@
       "labels": ["manual-merge"]
     },
     {
-      "description": "Minors of the two release actions that cannot run without publishing wait seven days. actions/attest-build-provenance writes attestations to GitHub's API and pypa/gh-action-pypi-publish uploads to an index, so there is no PR-time run of either that does not publish; the other three release-only actions (gh-action-sigstore-python, sbom-action, cosign-installer) do run on the PR, in ci.yml's release-actions-smoke job, and merge under the defaults. What a human review of these two could catch, a bad minor, fails the release run before anything irreversible (verify-tag, build and the TestPyPI smoke precede the release-gate approval) and is recovered by re-running the job or with a patch release. What it could not catch, a compromised release of the action, is what the SHA pin and the age are for; seven days because here the age is the only review.",
+      "description": "Minors of the three actions no PR runs wait seven days. actions/attest-build-provenance writes attestations to GitHub's API and pypa/gh-action-pypi-publish uploads to an index, so there is no PR-time run of either that does not publish; the other three release-only actions (gh-action-sigstore-python, sbom-action, cosign-installer) do run on the PR, in ci.yml's release-actions-smoke job, and merge under the defaults. What a human review of the two release actions could catch, a bad minor, fails the release run before anything irreversible (verify-tag, build and the TestPyPI smoke precede the release-gate approval) and is recovered by re-running the job or with a patch release. What it could not catch, a compromised release of the action, is what the SHA pin and the age are for; seven days because here the age is the only review. actions/create-github-app-token is the third: it is handed the GitHub App's private key, so running it on a PR would give that key to a version nothing had vetted. A broken version of it fails digest-age-gate.yml's scheduled run, which opens an issue and merges nothing; a dry-run dispatch of that workflow tests one at once (its check-app-token job).",
       "matchManagers": ["github-actions"],
-      "matchPackageNames": ["actions/attest-build-provenance", "pypa/gh-action-pypi-publish"],
+      "matchPackageNames": ["actions/attest-build-provenance", "pypa/gh-action-pypi-publish", "actions/create-github-app-token"],
       "matchUpdateTypes": ["minor"],
       "minimumReleaseAge": "7 days"
     },
