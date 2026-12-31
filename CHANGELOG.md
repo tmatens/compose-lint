@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:917922e8…`; its diff since the previous release lists each package that moved.
+- **The packages in the published image are updated.** `docker/wolfi-runtime.lock` is now `sha256:f59ad2d5…`; its diff since the previous release lists each package that moved.
 
 ### Fixed
 
